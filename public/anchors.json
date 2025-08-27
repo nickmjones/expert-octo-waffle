@@ -1,0 +1,14 @@
+{
+  "tourPoints": [
+    { "pos": [2.5, 1.2, 1.5], "target": [0.2168, 0.6163, -0.0109], "featureIndex": 0 },
+    { "pos": [1.5, 1.2, -2.5], "target": [0.1735, 0.5538, -0.2840], "featureIndex": 1 },
+    { "pos": [0.5, 2.5, 0.5], "target": [-0.0075, 0.6382, -0.0769], "featureIndex": 2 },
+    { "pos": [-1.5, 1.0, 2.5], "target": [-0.0731, 0.3466, 0.0472], "featureIndex": 3 }
+  ],
+  "featurePoints": [
+    { "position": [0.2168, 0.6163, -0.0109], "normal": [1, 0, 0], "title": "Durable Design", "content": "Durable water proof/chew proof design" },
+    { "position": [0.1735, 0.5538, -0.2840], "normal": [0, 0, -1], "title": "Fits a wide range of collars", "content": "Attaches securely to collars up to XX width" },
+    { "position": [-0.0075, 0.6382, -0.0769], "normal": [0, 1, 0], "title": "Simple setup", "content": "Add your pet to your family's Life360 map" },
+    { "position": [-0.0731, 0.3466, 0.0472], "normal": [0, 0, 1], "title": "Built in LED light", "content": "Even when you can't hear them, you can see your pet" }
+  ]
+}
