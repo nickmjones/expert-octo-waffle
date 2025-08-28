@@ -6,9 +6,105 @@ import gsap from 'gsap'
 import AnchorPoint from './AnchorPoint'
 import { centerAndScaleModel } from '../utils/modelUtils'
 
-// Camera configuration - closer 3/4 view 
-const CAMERA_POSITION = { x: 1.5, y: 2.5, z: 1.5 }
-const CAMERA_TARGET = { x: 0, y: 0, z: 0 }
+// Camera configuration - matching mock.png reference 
+const CAMERA_POSITION = { x: 2.2, y: 1.2, z: 2.8 }
+const CAMERA_TARGET = { x: 0, y: -0.1, z: 0 }
+
+// Enhanced anti-aliasing configuration
+const getOptimalPixelRatio = () => {
+  const baseRatio = window.devicePixelRatio || 1
+  const maxRatio = 3
+  
+  // Use higher multiplier for devices that can handle it
+  const multiplier = baseRatio <= 1 ? 2 : 1.5
+  return Math.min(baseRatio * multiplier, maxRatio)
+}
+
+const configureRendererForQuality = (renderer) => {
+  // Enable additional quality settings
+  renderer.capabilities.precision = 'highp'
+  renderer.capabilities.logarithmicDepthBuffer = false
+  
+  // Optimize for quality over performance
+  renderer.getContext().getExtension('OES_standard_derivatives')
+  renderer.getContext().getExtension('EXT_shader_texture_lod')
+  
+  return renderer
+}
+
+// Model cache for preloading with simple memory management
+const modelCache = new Map()
+const loader = new GLTFLoader()
+
+const disposeModel = (model) => {
+  if (!model) return
+  
+  model.traverse((child) => {
+    if (child.isMesh) {
+      // Dispose geometry
+      if (child.geometry) {
+        child.geometry.dispose()
+      }
+      
+      // Dispose materials
+      if (child.material) {
+        if (Array.isArray(child.material)) {
+          child.material.forEach(material => {
+            disposeMaterial(material)
+          })
+        } else {
+          disposeMaterial(child.material)
+        }
+      }
+    }
+  })
+}
+
+const disposeMaterial = (material) => {
+  if (!material) return
+  
+  // Dispose textures
+  Object.keys(material).forEach(key => {
+    const value = material[key]
+    if (value && value.isTexture) {
+      value.dispose()
+    }
+  })
+  
+  material.dispose()
+}
+
+const preloadModel = async (modelUrl) => {
+  if (modelCache.has(modelUrl)) {
+    return modelCache.get(modelUrl)
+  }
+  
+  try {
+    const gltf = await new Promise((resolve, reject) => {
+      loader.load(modelUrl, resolve, undefined, reject)
+    })
+    
+    // Clone the scene to avoid issues with multiple instances
+    const clonedScene = gltf.scene.clone()
+    modelCache.set(modelUrl, clonedScene)
+    console.log(`Preloaded model: ${modelUrl.split('/').pop()}`)
+    return clonedScene
+  } catch (error) {
+    console.error(`Failed to preload model: ${modelUrl}`, error)
+    return null
+  }
+}
+
+const preloadAllModels = async (modelUrls, currentModelUrl) => {
+  // Preload other models in the background (skip the current one)
+  const modelsToPreload = modelUrls.filter(url => url !== currentModelUrl)
+  
+  for (const modelUrl of modelsToPreload) {
+    // Add small delay between preloads to avoid blocking
+    await new Promise(resolve => setTimeout(resolve, 100))
+    preloadModel(modelUrl)
+  }
+}
 
 
 const Scene3D = ({ 
@@ -21,7 +117,8 @@ const Scene3D = ({
   onSceneClick,
   onCameraChange,
   onLoadingProgress,
-  onLoadingStart
+  onLoadingStart,
+  allModelPaths = [] // Add prop for all model paths for preloading
 }) => {
   const canvasRef = useRef()
   const sceneRef = useRef()
@@ -52,13 +149,26 @@ const Scene3D = ({
     const renderer = new THREE.WebGLRenderer({ 
       canvas: canvasRef.current, 
       antialias: true, 
-      alpha: true 
+      alpha: true,
+      powerPreference: 'high-performance',
+      stencil: false,
+      depth: true,
     })
     renderer.setSize(window.innerWidth, window.innerHeight)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    
+    // Enhanced sampling - use optimal pixel ratio for better quality
+    renderer.setPixelRatio(getOptimalPixelRatio())
+    
+    // Apply quality enhancements
+    configureRendererForQuality(renderer)
+    
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.toneMappingExposure = 1.0
+    
+    // Additional sampling improvements
+    renderer.shadowMap.enabled = false // Disable shadows for better performance with higher sampling
+    renderer.sortObjects = true // Enable object sorting for better transparency handling
     rendererRef.current = renderer
 
     const controls = new OrbitControls(camera, renderer.domElement)
@@ -77,6 +187,8 @@ const Scene3D = ({
       camera.aspect = newAspectRatio
       camera.updateProjectionMatrix()
       renderer.setSize(window.innerWidth, window.innerHeight)
+      // Maintain optimal pixel ratio after resize
+      renderer.setPixelRatio(getOptimalPixelRatio())
     }
 
     window.addEventListener('resize', handleResize)
@@ -86,8 +198,17 @@ const Scene3D = ({
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current)
       }
+      
+      // Proper cleanup to prevent memory leaks
+      if (modelRef.current) {
+        disposeModel(modelRef.current)
+      }
+      
       controls.dispose()
       renderer.dispose()
+      
+      // Clear the cache on unmount to free memory
+      modelCache.clear()
     }
   }, [])
 
@@ -148,53 +269,69 @@ const Scene3D = ({
   }, [onCameraChange, onSceneClick])
 
   const loadModel = async (modelUrl) => {
-    const loader = new GLTFLoader()
-    
     // Notify that loading has started (for swatch animation)
     if (onLoadingStart) {
       onLoadingStart()
     }
     
-    // Report loading start
-    if (onLoadingProgress) {
-      onLoadingProgress({
-        loaded: 0,
-        total: 100,
-        currentAsset: `Loading ${modelUrl.split('/').pop()}...`
-      })
-    }
-    
     try {
-      const gltf = await new Promise((resolve, reject) => {
-        loader.load(
-          modelUrl, 
-          resolve, 
-          (progress) => {
-            // Track download progress
-            if (progress.lengthComputable && onLoadingProgress) {
-              const percentComplete = (progress.loaded / progress.total) * 100
-              onLoadingProgress({
-                loaded: percentComplete,
-                total: 100,
-                currentAsset: `Loading ${modelUrl.split('/').pop()}... ${Math.round(percentComplete)}%`
-              })
-            }
-          }, 
-          reject
-        )
-      })
+      let model
+      
+      // Check if model is already cached
+      if (modelCache.has(modelUrl)) {
+        console.log(`Using cached model: ${modelUrl.split('/').pop()}`)
+        model = modelCache.get(modelUrl).clone() // Clone to avoid shared references
+        
+        // Report instant loading for cached models
+        if (onLoadingProgress) {
+          onLoadingProgress({
+            loaded: 100,
+            total: 100,
+            currentAsset: 'Loading from cache...'
+          })
+        }
+      } else {
+        // Load model fresh with progress tracking
+        if (onLoadingProgress) {
+          onLoadingProgress({
+            loaded: 0,
+            total: 100,
+            currentAsset: `Loading ${modelUrl.split('/').pop()}...`
+          })
+        }
+        
+        const gltf = await new Promise((resolve, reject) => {
+          loader.load(
+            modelUrl, 
+            resolve, 
+            (progress) => {
+              // Track download progress
+              if (progress.lengthComputable && onLoadingProgress) {
+                const percentComplete = (progress.loaded / progress.total) * 100
+                onLoadingProgress({
+                  loaded: percentComplete,
+                  total: 100,
+                  currentAsset: `Loading ${modelUrl.split('/').pop()}... ${Math.round(percentComplete)}%`
+                })
+              }
+            }, 
+            reject
+          )
+        })
+        
+        model = gltf.scene.clone()
+        // Cache the model for future use
+        modelCache.set(modelUrl, gltf.scene.clone())
+      }
 
-      // Remove existing model
+      // Properly dispose of existing model before removing
       if (modelRef.current) {
+        disposeModel(modelRef.current)
         sceneRef.current.remove(modelRef.current)
       }
 
-      const model = gltf.scene
       modelRef.current = model
-
       const finalScale = centerAndScaleModel(model, 2.5)
-
-      
       sceneRef.current.add(model)
       
       // Report loading complete
@@ -226,6 +363,11 @@ const Scene3D = ({
             setModelInitialized(true)
             setIsFirstLoad(false)
             onModelLoaded()
+            
+            // Start preloading other models after first load completes
+            if (allModelPaths.length > 1) {
+              preloadAllModels(allModelPaths, modelUrl)
+            }
           }, 200)
         }, 300)
       } else {
@@ -423,22 +565,40 @@ const Scene3D = ({
 }
 
 const addArtisticLighting = (scene) => {
-  console.log('Adding artistic three-light setup.')
+  console.log('Adding even, diffuse lighting for better detail visibility on dark models')
   
-  // Main key light
-  const keyLight = new THREE.DirectionalLight(0xffffff, 3.5)
-  keyLight.position.set(5, 8, 3)
+  // Multiple soft lights for even coverage - key light from front
+  const keyLight = new THREE.DirectionalLight(0xffffff, 1.8)
+  keyLight.position.set(2, 3, 3)
+  keyLight.castShadow = false
   scene.add(keyLight)
 
-  const fillLight = new THREE.DirectionalLight(0xffffff, 4.0)
-  fillLight.position.set(-4, 4, 2)
+  // Strong fill light from left side for wraparound lighting
+  const fillLight = new THREE.DirectionalLight(0xffffff, 2.2)
+  fillLight.position.set(-4, 2, 3)
+  fillLight.castShadow = false
   scene.add(fillLight)
 
+  // Additional fill from right for even more coverage
+  const rightFillLight = new THREE.DirectionalLight(0xffffff, 1.5)
+  rightFillLight.position.set(4, 1, 2)
+  rightFillLight.castShadow = false
+  scene.add(rightFillLight)
+
+  // Bottom light to lift shadows on lower part of model
+  const bottomLight = new THREE.DirectionalLight(0xffffff, 1.0)
+  bottomLight.position.set(0, -2, 3)
+  bottomLight.castShadow = false
+  scene.add(bottomLight)
+
+  // Soft rim light from behind for edge definition
   const rimLight = new THREE.DirectionalLight(0xffffff, 0.8)
-  rimLight.position.set(-2, 3, -5)
+  rimLight.position.set(-1, 3, -4)
+  rimLight.castShadow = false
   scene.add(rimLight)
 
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.6)
+  // High ambient light for overall brightness - crucial for dark materials
+  const ambientLight = new THREE.AmbientLight(0xffffff, 1.8)
   scene.add(ambientLight)
 }
 

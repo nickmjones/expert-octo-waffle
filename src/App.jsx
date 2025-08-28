@@ -82,10 +82,11 @@ function App() {
   }
 
   return (
-    <div className="h-screen relative bg-neutral-200 font-sans overflow-hidden">
+    <div className="h-screen relative font-sans overflow-hidden bg-sky-100 text-white">
       {/* 3D Scene */}
       <Scene3D
         modelPath={currentModel}
+        allModelPaths={models}
         tourPoints={tourPoints}
         featurePoints={featurePoints}
         currentTourIndex={currentTourIndex}
