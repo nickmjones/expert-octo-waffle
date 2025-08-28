@@ -2,14 +2,14 @@ import { useRef, useEffect, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import gsap from 'gsap'
 import AnchorPoint from './AnchorPoint'
 import { centerAndScaleModel } from '../utils/modelUtils'
 
-// Camera configuration - adjust Y value to change model height in view
-const CAMERA_POSITION = { x: 2, y: 5, z: 2 }
+// Camera configuration - closer 3/4 view 
+const CAMERA_POSITION = { x: 1.5, y: 2.5, z: 1.5 }
 const CAMERA_TARGET = { x: 0, y: 0, z: 0 }
+
 
 const Scene3D = ({ 
   modelPath, 
@@ -19,7 +19,9 @@ const Scene3D = ({
   onModelLoaded, 
   onAnchorClick,
   onSceneClick,
-  onCameraChange
+  onCameraChange,
+  onLoadingProgress,
+  onLoadingStart
 }) => {
   const canvasRef = useRef()
   const sceneRef = useRef()
@@ -69,21 +71,6 @@ const Scene3D = ({
     // Add lighting
     addArtisticLighting(scene)
 
-    // Load HDRI environment
-    const hdriLoader = new RGBELoader()
-    const hdriUrl = 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/venetian_crossroads_1k.hdr'
-    
-    hdriLoader.load(
-      hdriUrl,
-      (texture) => {
-        scene.environment = texture
-      },
-      undefined,
-      (error) => {
-        console.warn('HDRI failed to load. Using fallback lighting.', error)
-      }
-    )
-
     // Handle window resize
     const handleResize = () => {
       const newAspectRatio = window.innerWidth / window.innerHeight
@@ -114,6 +101,7 @@ const Scene3D = ({
   // Handle tour navigation
   useEffect(() => {
     if (!modelInitialized || !tourPoints.length || !controlsRef.current || !cameraRef.current) return
+    if (currentTourIndex < 0) return // Don't navigate if no valid tour index
 
     const tourPoint = tourPoints[currentTourIndex]
     if (tourPoint) {
@@ -131,6 +119,10 @@ const Scene3D = ({
     const handleControlStart = () => {
       setIsRotating(true)
       setHasBeenTouched(true)
+      // Hide tooltip immediately when user starts manipulating
+      if (onSceneClick) {
+        onSceneClick()
+      }
     }
 
     const handleControlEnd = () => {
@@ -153,14 +145,43 @@ const Scene3D = ({
       controls.removeEventListener('end', handleControlEnd)
       controls.removeEventListener('change', handleControlChange)
     }
-  }, [onCameraChange])
+  }, [onCameraChange, onSceneClick])
 
   const loadModel = async (modelUrl) => {
     const loader = new GLTFLoader()
     
+    // Notify that loading has started (for swatch animation)
+    if (onLoadingStart) {
+      onLoadingStart()
+    }
+    
+    // Report loading start
+    if (onLoadingProgress) {
+      onLoadingProgress({
+        loaded: 0,
+        total: 100,
+        currentAsset: `Loading ${modelUrl.split('/').pop()}...`
+      })
+    }
+    
     try {
       const gltf = await new Promise((resolve, reject) => {
-        loader.load(modelUrl, resolve, undefined, reject)
+        loader.load(
+          modelUrl, 
+          resolve, 
+          (progress) => {
+            // Track download progress
+            if (progress.lengthComputable && onLoadingProgress) {
+              const percentComplete = (progress.loaded / progress.total) * 100
+              onLoadingProgress({
+                loaded: percentComplete,
+                total: 100,
+                currentAsset: `Loading ${modelUrl.split('/').pop()}... ${Math.round(percentComplete)}%`
+              })
+            }
+          }, 
+          reject
+        )
       })
 
       // Remove existing model
@@ -173,7 +194,17 @@ const Scene3D = ({
 
       const finalScale = centerAndScaleModel(model, 2.5)
 
+      
       sceneRef.current.add(model)
+      
+      // Report loading complete
+      if (onLoadingProgress) {
+        onLoadingProgress({
+          loaded: 100,
+          total: 100,
+          currentAsset: 'Model loaded! Initializing 3D scene...'
+        })
+      }
 
       // Only animate entrance for first load
       if (isFirstLoad) {
@@ -223,14 +254,21 @@ const Scene3D = ({
       onComplete: () => {
         controls.enabled = true
         
-        // Show tooltip for associated feature if visible
-        if (point.featureIndex !== undefined && featurePoints[point.featureIndex]) {
+        // Show tooltip for associated feature after tour navigation
+        if (point.featureIndex !== undefined && featurePoints[point.featureIndex] && onAnchorClick && !isFirstLoad) {
           const featurePoint = featurePoints[point.featureIndex]
-          // For now, we'll trigger this after a delay to let anchors position
+          // Delay to let anchor positioning settle, then show tooltip at anchor position
           setTimeout(() => {
-            // This would need anchor visibility check logic
-            // onAnchorClick(featurePoint, { x: window.innerWidth / 2, y: window.innerHeight / 2 })
-          }, 500)
+            // Find the anchor's screen position by calculating it from the feature point
+            const worldPosition = new THREE.Vector3()
+            worldPosition.copy(featurePoint.position).applyMatrix4(modelRef.current.matrixWorld)
+            const screenPosition = worldPosition.clone().project(cameraRef.current)
+            const anchorPosition = {
+              x: (screenPosition.x * 0.5 + 0.5) * window.innerWidth,
+              y: (-screenPosition.y * 0.5 + 0.5) * window.innerHeight
+            }
+            onAnchorClick(featurePoint, anchorPosition)
+          }, 800)
         }
       }
     })
@@ -387,29 +425,22 @@ const Scene3D = ({
 const addArtisticLighting = (scene) => {
   console.log('Adding artistic three-light setup.')
   
-  const keyLight = new THREE.DirectionalLight(0xffffff, 4.0)
+  // Main key light
+  const keyLight = new THREE.DirectionalLight(0xffffff, 3.5)
   keyLight.position.set(5, 8, 3)
-  keyLight.castShadow = true
-  keyLight.shadow.mapSize.width = 2048
-  keyLight.shadow.mapSize.height = 2048
-  keyLight.shadow.camera.near = 0.1
-  keyLight.shadow.camera.far = 50
-  keyLight.shadow.camera.left = -10
-  keyLight.shadow.camera.right = 10
-  keyLight.shadow.camera.top = 10
-  keyLight.shadow.camera.bottom = -10
   scene.add(keyLight)
 
-  const fillLight = new THREE.DirectionalLight(0xffffff, 5.0)
+  const fillLight = new THREE.DirectionalLight(0xffffff, 4.0)
   fillLight.position.set(-4, 4, 2)
   scene.add(fillLight)
 
-  const rimLight = new THREE.DirectionalLight(0xffffff, 1.0)
+  const rimLight = new THREE.DirectionalLight(0xffffff, 0.8)
   rimLight.position.set(-2, 3, -5)
   scene.add(rimLight)
 
-  const ambientLight = new THREE.AmbientLight(0xffffff, 0.5)
+  const ambientLight = new THREE.AmbientLight(0xffffff, 0.6)
   scene.add(ambientLight)
 }
+
 
 export default Scene3D

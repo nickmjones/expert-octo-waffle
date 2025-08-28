@@ -15,8 +15,11 @@ const models = [
 
 function App() {
   const [currentModelIndex, setCurrentModelIndex] = useState(0)
-  const [currentTourIndex, setCurrentTourIndex] = useState(0)
-  const [isLoading, setIsLoading] = useState(true)
+  const [currentTourIndex, setCurrentTourIndex] = useState(-1) // Start at -1 to prevent auto-navigation
+  const [isLoading, setIsLoading] = useState(true) // Initial app loading
+  const [isModelLoading, setIsModelLoading] = useState(false) // Model switching loading
+  const [loadingModelIndex, setLoadingModelIndex] = useState(0) // Track which model is loading
+  const [loadingProgress, setLoadingProgress] = useState({ loaded: 0, total: 0, currentAsset: '' })
   const [tooltip, setTooltip] = useState({ visible: false, point: null, position: null })
   const [cameraInfo, setCameraInfo] = useState({ hasMoved: false, resetView: null })
   
@@ -34,6 +37,7 @@ function App() {
 
   const handleModelChange = (index) => {
     if (index !== currentModelIndex) {
+      setLoadingModelIndex(index) // Track which model is being loaded  
       setCurrentModelIndex(index)
       hideTooltip()
     }
@@ -42,18 +46,27 @@ function App() {
   const handleTourChange = (direction) => {
     hideTooltip()
     if (direction === 'next') {
-      setCurrentTourIndex((prev) => (prev + 1) % tourPoints.length)
+      setCurrentTourIndex((prev) => prev < 0 ? 0 : (prev + 1) % tourPoints.length)
     } else {
-      setCurrentTourIndex((prev) => (prev - 1 + tourPoints.length) % tourPoints.length)
+      setCurrentTourIndex((prev) => prev < 0 ? tourPoints.length - 1 : (prev - 1 + tourPoints.length) % tourPoints.length)
     }
+  }
+
+  const handleLoadingStart = () => {
+    setIsModelLoading(true)
   }
 
   const handleModelLoaded = () => {
     setIsLoading(false)
+    setIsModelLoading(false)
   }
 
   const handleCameraChange = (info) => {
     setCameraInfo(info)
+  }
+
+  const handleLoadingProgress = (progress) => {
+    setLoadingProgress(progress)
   }
 
   const handleResetView = () => {
@@ -69,7 +82,7 @@ function App() {
   }
 
   return (
-    <div className="h-screen relative bg-violet-200 font-sans overflow-hidden">
+    <div className="h-screen relative bg-neutral-200 font-sans overflow-hidden">
       {/* 3D Scene */}
       <Scene3D
         modelPath={currentModel}
@@ -77,22 +90,26 @@ function App() {
         featurePoints={featurePoints}
         currentTourIndex={currentTourIndex}
         onModelLoaded={handleModelLoaded}
+        onLoadingStart={handleLoadingStart}
         onAnchorClick={showTooltip}
         onSceneClick={hideTooltip}
         onCameraChange={handleCameraChange}
+        onLoadingProgress={handleLoadingProgress}
       />
 
       {/* Loading Screen */}
-      {isLoading && <LoadingScreen />}
+      {isLoading && <LoadingScreen progress={loadingProgress} />}
 
-      {/* UI Components */}
+      {/* Color Swatches - Always visible */}
+      <ColorSwatches
+        currentIndex={currentModelIndex}
+        loadingIndex={isModelLoading ? loadingModelIndex : null}
+        onModelChange={handleModelChange}
+      />
+
+      {/* Other UI Components - Only when not loading */}
       {!isLoading && (
         <>
-          <ColorSwatches
-            currentIndex={currentModelIndex}
-            onModelChange={handleModelChange}
-          />
-          
           <TourNavigation
             currentIndex={currentTourIndex}
             total={tourPoints.length}
