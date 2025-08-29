@@ -33,11 +33,17 @@ const FeatureTooltip = ({ point, position, onClose }) => {
   }
 
   useEffect(() => {
-    updatePosition(position)
+    if (position) {
+      updatePosition(position)
+    }
+    // If no position provided, the continuous loop will track the active anchor
   }, [position])
 
-  // Continuously update position during animations
+  // Only use continuous tracking if no static position was provided
   useEffect(() => {
+    // If a static position was provided, don't do dynamic tracking
+    if (position) return
+    
     const updateLoop = () => {
       // Find the active anchor element to get its current position
       const activeAnchor = document.querySelector('.anchor-point.anchor-active') || 
@@ -62,7 +68,7 @@ const FeatureTooltip = ({ point, position, onClose }) => {
         cancelAnimationFrame(animationFrameRef.current)
       }
     }
-  }, [point])
+  }, [point, position])
 
   return (
     <div
@@ -70,7 +76,8 @@ const FeatureTooltip = ({ point, position, onClose }) => {
       style={style}
     >
       <div className="bg-white rounded-lg shadow-lg p-3 max-w-xs">
-        <p className="text-gray-900 text-sm font-medium">{point?.content}</p>
+        <h3 className="text-gray-900 text-sm font-bold mb-1">{point?.header || point?.title}</h3>
+        <p className="text-gray-600 text-xs">{point?.subtext || point?.content}</p>
       </div>
     </div>
   )

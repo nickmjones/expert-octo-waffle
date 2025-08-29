@@ -7,7 +7,15 @@ import LoadingScreen from './components/LoadingScreen'
 import ResetViewButton from './components/ResetViewButton'
 import { useAnchorData } from './hooks/useAnchorData'
 
-const models = [
+// Model configurations - can switch between compressed and original
+const USE_COMPRESSED = true // Toggle this to test compressed vs original
+const DEBUG_MODE = true // Toggle this to enable coordinate finding
+
+const models = USE_COMPRESSED ? [
+  '/models/comped/blue_webp_768.glb',
+  '/models/comped/pink_webp_768.glb', 
+  '/models/comped/black_webp_768.glb'
+] : [
   '/models/set_2/blue.glb',
   '/models/set_2/pink.glb', 
   '/models/set_2/black.glb'
@@ -96,6 +104,7 @@ function App() {
         onSceneClick={hideTooltip}
         onCameraChange={handleCameraChange}
         onLoadingProgress={handleLoadingProgress}
+        debugMode={DEBUG_MODE}
       />
 
       {/* Loading Screen */}

@@ -2,11 +2,13 @@ import { useRef, useEffect, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
 import gsap from 'gsap'
 import AnchorPoint from './AnchorPoint'
-import { centerAndScaleModel } from '../utils/modelUtils'
+import Hotspot3D from './Hotspot3D'
+import { centerModel } from '../utils/modelUtils'
 
-// Camera configuration - matching mock.png reference 
+// Camera configuration - back to working position
 const CAMERA_POSITION = { x: 2.2, y: 1.2, z: 2.8 }
 const CAMERA_TARGET = { x: 0, y: -0.1, z: 0 }
 
@@ -18,6 +20,130 @@ const getOptimalPixelRatio = () => {
   // Use higher multiplier for devices that can handle it
   const multiplier = baseRatio <= 1 ? 2 : 1.5
   return Math.min(baseRatio * multiplier, maxRatio)
+}
+
+// Create a proxy box that shadows the model exactly
+const createProxyBoxSystem = (model) => {
+  // Get model's local bounding box (at current state - could be scaled)
+  const box = new THREE.Box3().setFromObject(model)
+  const size = box.getSize(new THREE.Vector3())
+  const center = box.getCenter(new THREE.Vector3())
+  
+  // Create an actual 3D proxy box that will transform with the model
+  const proxyGeometry = new THREE.BoxGeometry(size.x, size.y, size.z)
+  const proxyMesh = new THREE.Mesh(proxyGeometry, new THREE.MeshBasicMaterial({ visible: false }))
+  
+  // Position proxy at model's center
+  proxyMesh.position.copy(center)
+  
+  // Add proxy as child of model so it transforms with model automatically
+  model.add(proxyMesh)
+  
+  const getGridPosition = (gridX, gridY, gridZ) => {
+    // Calculate position on proxy mesh surface
+    const divisions = { x: 6, y: 4, z: 4 }
+    const localX = -size.x/2 + (gridX / (divisions.x - 1)) * size.x
+    const localY = -size.y/2 + (gridY / (divisions.y - 1)) * size.y  
+    const localZ = -size.z/2 + (gridZ / (divisions.z - 1)) * size.z
+    
+    // Create position relative to proxy mesh center
+    const localPos = new THREE.Vector3(localX, localY, localZ)
+    localPos.add(center) // Add proxy mesh's local center offset
+    
+    return localPos
+  }
+  
+  const getGridNormal = (gridX, gridY, gridZ) => {
+    const divisions = { x: 6, y: 4, z: 4 }
+    if (gridX === 0) return new THREE.Vector3(-1, 0, 0) // Left face
+    if (gridX === divisions.x - 1) return new THREE.Vector3(1, 0, 0)  // Right face
+    if (gridY === 0) return new THREE.Vector3(0, -1, 0) // Bottom face
+    if (gridY === divisions.y - 1) return new THREE.Vector3(0, 1, 0)  // Top face
+    if (gridZ === 0) return new THREE.Vector3(0, 0, -1) // Front face
+    if (gridZ === divisions.z - 1) return new THREE.Vector3(0, 0, 1)  // Back face
+    return new THREE.Vector3(0, 1, 0) // Default to top
+  }
+  
+  return { getGridPosition, getGridNormal, box, proxyMesh }
+}
+
+// Create visual grid overlay
+const createGridVisualization = (model) => {
+  const proxySystem = model.userData.proxyBoxSystem
+  if (!proxySystem) {
+    console.error('No proxy box system found on model')
+    return new THREE.Group()
+  }
+  
+  const gridGroup = new THREE.Group()
+  
+  // Get current model bounds (which are scaled/positioned)
+  const currentBox = new THREE.Box3().setFromObject(model)
+  const currentSize = currentBox.getSize(new THREE.Vector3())
+  const currentCenter = currentBox.getCenter(new THREE.Vector3())
+  
+  // Create wireframe box for the current bounds
+  const boxGeometry = new THREE.BoxGeometry(currentSize.x, currentSize.y, currentSize.z)
+  const boxWireframe = new THREE.WireframeGeometry(boxGeometry)
+  const boxMaterial = new THREE.LineBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.3 })
+  const boxLines = new THREE.LineSegments(boxWireframe, boxMaterial)
+  boxLines.position.copy(currentCenter)
+  gridGroup.add(boxLines)
+  
+  // Create points at each grid vertex using the same calculation as anchors
+  const pointGeometry = new THREE.SphereGeometry(0.03, 8, 6) // Much smaller spheres
+  const pointMaterial = new THREE.MeshBasicMaterial({ color: 0xff0000 })
+  
+  // Create a full 6×4×4 grid of vertices
+  const divisions = { x: 6, y: 4, z: 4 }
+  
+  for (let x = 0; x < divisions.x; x++) {
+    for (let y = 0; y < divisions.y; y++) {
+      for (let z = 0; z < divisions.z; z++) {
+        // Use the same calculation as AnchorPoint.jsx
+        const worldX = currentCenter.x - currentSize.x/2 + (x / (divisions.x - 1)) * currentSize.x
+        const worldY = currentCenter.y - currentSize.y/2 + (y / (divisions.y - 1)) * currentSize.y
+        const worldZ = currentCenter.z - currentSize.z/2 + (z / (divisions.z - 1)) * currentSize.z
+        
+        const point = new THREE.Mesh(pointGeometry, pointMaterial)
+        point.position.set(worldX, worldY, worldZ)
+        point.userData = { gridCoord: [x, y, z] }
+        gridGroup.add(point)
+        
+        
+        // Add coordinate labels for outer face vertices only
+        const isOnOuterFace = (
+          x === 0 || x === (divisions.x - 1) ||  // Left or right face
+          y === 0 || y === (divisions.y - 1) ||  // Bottom or top face  
+          z === 0 || z === (divisions.z - 1)     // Front or back face
+        )
+        
+        if (isOnOuterFace) {
+          // Create text sprite for coordinate label
+          const canvas = document.createElement('canvas')
+          const context = canvas.getContext('2d')
+          canvas.width = 64
+          canvas.height = 32
+          
+          context.font = '14px Arial'
+          context.fillStyle = 'white'
+          context.fillRect(0, 0, canvas.width, canvas.height)
+          context.fillStyle = 'black'
+          context.textAlign = 'center'
+          context.fillText(`[${x},${y},${z}]`, 32, 20)
+          
+          const texture = new THREE.CanvasTexture(canvas)
+          const spriteMaterial = new THREE.SpriteMaterial({ map: texture })
+          const sprite = new THREE.Sprite(spriteMaterial)
+          sprite.position.set(worldX, worldY + 0.15, worldZ) // Offset slightly above vertex
+          sprite.scale.set(0.2, 0.1, 1) // Small text size
+          gridGroup.add(sprite)
+        }
+      }
+    }
+  }
+  
+  return gridGroup
 }
 
 const configureRendererForQuality = (renderer) => {
@@ -34,7 +160,13 @@ const configureRendererForQuality = (renderer) => {
 
 // Model cache for preloading with simple memory management
 const modelCache = new Map()
+
+// Configure GLTF loader with Draco support
 const loader = new GLTFLoader()
+const dracoLoader = new DRACOLoader()
+dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/')
+dracoLoader.setDecoderConfig({ type: 'js' })
+loader.setDRACOLoader(dracoLoader)
 
 const disposeModel = (model) => {
   if (!model) return
@@ -118,7 +250,8 @@ const Scene3D = ({
   onCameraChange,
   onLoadingProgress,
   onLoadingStart,
-  allModelPaths = [] // Add prop for all model paths for preloading
+  allModelPaths = [], // Add prop for all model paths for preloading
+  debugMode = false
 }) => {
   const canvasRef = useRef()
   const sceneRef = useRef()
@@ -130,9 +263,27 @@ const Scene3D = ({
   const [isRotating, setIsRotating] = useState(false)
   const [isFirstLoad, setIsFirstLoad] = useState(true)
   const [hasBeenTouched, setHasBeenTouched] = useState(false)
+  const [showGrid, setShowGrid] = useState(false)
   const animationFrameRef = useRef()
+  const gridGroupRef = useRef()
   const initialCameraPosition = useRef(new THREE.Vector3(CAMERA_POSITION.x, CAMERA_POSITION.y, CAMERA_POSITION.z))
   const initialCameraTarget = useRef(new THREE.Vector3(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z))
+
+  // Add keyboard shortcuts
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (debugMode && event.key === 'd' && event.ctrlKey) {
+        console.log('🎯 Debug mode activated via Ctrl+D - click on model to find coordinates')
+      }
+      
+      if (event.key === 'g' || event.key === 'G') {
+        setShowGrid(prev => !prev)
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [debugMode])
 
   // Initialize Three.js scene
   useEffect(() => {
@@ -230,6 +381,24 @@ const Scene3D = ({
     }
   }, [currentTourIndex, modelInitialized, tourPoints])
 
+  // Handle grid visibility
+  useEffect(() => {
+    if (!modelRef.current || !sceneRef.current) return
+
+    if (showGrid) {
+      // Create and add grid visualization
+      if (!gridGroupRef.current) {
+        gridGroupRef.current = createGridVisualization(modelRef.current)
+      }
+      sceneRef.current.add(gridGroupRef.current)
+    } else {
+      // Remove grid visualization
+      if (gridGroupRef.current) {
+        sceneRef.current.remove(gridGroupRef.current)
+      }
+    }
+  }, [showGrid, modelInitialized])
+
   // Set up orbit controls events
   useEffect(() => {
     if (!controlsRef.current) return
@@ -266,7 +435,7 @@ const Scene3D = ({
       controls.removeEventListener('end', handleControlEnd)
       controls.removeEventListener('change', handleControlChange)
     }
-  }, [onCameraChange, onSceneClick])
+  }, [hasBeenTouched]) // Remove function deps to prevent infinite loop
 
   const loadModel = async (modelUrl) => {
     // Notify that loading has started (for swatch animation)
@@ -300,18 +469,26 @@ const Scene3D = ({
           })
         }
         
+        const startTime = performance.now()
         const gltf = await new Promise((resolve, reject) => {
           loader.load(
             modelUrl, 
-            resolve, 
+            (gltf) => {
+              const loadTime = performance.now() - startTime
+              const fileName = modelUrl.split('/').pop()
+              const isDraco = fileName.includes('webp') || fileName.includes('draco')
+              console.log(`${isDraco ? '🗜️ Compressed' : '📦 Original'} model "${fileName}" loaded in ${loadTime.toFixed(0)}ms`)
+              resolve(gltf)
+            }, 
             (progress) => {
               // Track download progress
               if (progress.lengthComputable && onLoadingProgress) {
                 const percentComplete = (progress.loaded / progress.total) * 100
+                const fileSize = (progress.total / 1024 / 1024).toFixed(1) + 'MB'
                 onLoadingProgress({
                   loaded: percentComplete,
                   total: 100,
-                  currentAsset: `Loading ${modelUrl.split('/').pop()}... ${Math.round(percentComplete)}%`
+                  currentAsset: `Loading ${modelUrl.split('/').pop()} (${fileSize})... ${Math.round(percentComplete)}%`
                 })
               }
             }, 
@@ -330,8 +507,21 @@ const Scene3D = ({
         sceneRef.current.remove(modelRef.current)
       }
 
+      // Clear grid when switching models
+      if (gridGroupRef.current) {
+        sceneRef.current.remove(gridGroupRef.current)
+        gridGroupRef.current = null
+      }
+
       modelRef.current = model
-      const finalScale = centerAndScaleModel(model, 2.5)
+      
+      // Create proxy box system IMMEDIATELY - before any transformations
+      const proxyBoxSystem = createProxyBoxSystem(model)
+      model.userData.proxyBoxSystem = proxyBoxSystem
+      
+      // Then apply scaling/positioning  
+      const finalScale = centerModel(model)
+      
       sceneRef.current.add(model)
       
       // Report loading complete
@@ -356,7 +546,11 @@ const Scene3D = ({
             y: finalScale,
             z: finalScale,
             duration: 0.8,
-            ease: "power2.out"
+            ease: "power2.out",
+            onComplete: () => {
+              // Animation complete - proxy already created and is transforming with model
+              console.log('Model entrance animation complete')
+            }
           })
 
           setTimeout(() => {
@@ -371,7 +565,7 @@ const Scene3D = ({
           }, 200)
         }, 300)
       } else {
-        // Subsequent loads: no animation, just appear immediately
+        // Subsequent loads: no animation - proxy already created and ready
         setModelInitialized(true)
         onModelLoaded()
       }
@@ -382,46 +576,90 @@ const Scene3D = ({
   }
 
   const animateCameraToPoint = (point) => {
+    console.log('=== TOUR POINT CLICKED ===')
+    console.log('Point data:', point)
+    console.log('Model ref:', !!modelRef.current)
+    console.log('Proxy system:', !!modelRef.current?.userData?.proxyBoxSystem)
+    
+    if (!controlsRef.current || !cameraRef.current || !modelRef.current) {
+      console.error('Missing references:', {
+        controls: !!controlsRef.current,
+        camera: !!cameraRef.current,
+        model: !!modelRef.current
+      })
+      return
+    }
+    
     const controls = controlsRef.current
     const camera = cameraRef.current
+    const model = modelRef.current
 
     controls.enabled = false
 
-    gsap.to(camera.position, {
-      x: point.pos.x,
-      y: point.pos.y,
-      z: point.pos.z,
-      duration: 1.5,
-      ease: "power2.inOut",
-      onComplete: () => {
-        controls.enabled = true
+    // Use tour point camera positions (restored from original working version)
+    let cameraPos = new THREE.Vector3(CAMERA_POSITION.x, CAMERA_POSITION.y, CAMERA_POSITION.z)
+    let cameraTarget = new THREE.Vector3(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z)
+    
+    if (point.pos) {
+      cameraPos = point.pos.clone()
+      console.log('Tour camera position:', cameraPos)
+    }
+    
+    if (point.target) {
+      cameraTarget = point.target.clone()
+      console.log('Tour camera target:', cameraTarget)
+    }
+    
+    console.log('Animating camera from:', camera.position, 'to:', cameraPos)
+    console.log('Animating target from:', controls.target, 'to:', cameraTarget)
+    
+    try {
+      // Animate camera position
+      gsap.to(camera.position, {
+        x: cameraPos.x,
+        y: cameraPos.y,
+        z: cameraPos.z,
+        duration: 1.5,
+        ease: "power2.inOut"
+      })
+      
+      // Animate camera target
+      gsap.to(controls.target, {
+        x: cameraTarget.x,
+        y: cameraTarget.y,
+        z: cameraTarget.z,
+        duration: 1.5,
+        ease: "power2.inOut",
+        onUpdate: () => {
+          controls.update()
+        },
+        onComplete: () => {
+          controls.enabled = true
         
-        // Show tooltip for associated feature after tour navigation
-        if (point.featureIndex !== undefined && featurePoints[point.featureIndex] && onAnchorClick && !isFirstLoad) {
+        // Auto-open tooltip by simulating click on the actual anchor element
+        if (point.featureIndex !== undefined && featurePoints[point.featureIndex]) {
           const featurePoint = featurePoints[point.featureIndex]
-          // Delay to let anchor positioning settle, then show tooltip at anchor position
+          // Wait for camera to settle and anchors to appear, then find and click the anchor
           setTimeout(() => {
-            // Find the anchor's screen position by calculating it from the feature point
-            const worldPosition = new THREE.Vector3()
-            worldPosition.copy(featurePoint.position).applyMatrix4(modelRef.current.matrixWorld)
-            const screenPosition = worldPosition.clone().project(cameraRef.current)
-            const anchorPosition = {
-              x: (screenPosition.x * 0.5 + 0.5) * window.innerWidth,
-              y: (-screenPosition.y * 0.5 + 0.5) * window.innerHeight
+            console.log('Tour looking for anchor to auto-click:', featurePoint.header)
+            
+            // Find the anchor element that matches this feature point
+            const anchorElements = document.querySelectorAll('.anchor-point')
+            console.log('Found anchor elements:', anchorElements.length)
+            
+            // For now, simulate the anchor click programmatically
+            if (onAnchorClick) {
+              console.log('Tour triggering tooltip for:', featurePoint.header)
+              onAnchorClick(featurePoint, null)
             }
-            onAnchorClick(featurePoint, anchorPosition)
-          }, 800)
+          }, 1200) // Longer delay to let anchors fade in
         }
-      }
-    })
-
-    gsap.to(controls.target, {
-      x: point.target.x,
-      y: point.target.y,
-      z: point.target.z,
-      duration: 1.5,
-      ease: "power2.inOut",
-    })
+        }
+      })
+    } catch (error) {
+      console.error('Error animating model rotation:', error)
+      controls.enabled = true
+    }
   }
 
   const focusOnFeaturePoint = (featurePoint) => {
@@ -431,54 +669,94 @@ const Scene3D = ({
     const camera = cameraRef.current
     const controls = controlsRef.current
 
-    // Get world position of the feature
-    const worldPosition = new THREE.Vector3()
-    worldPosition.copy(featurePoint.position).applyMatrix4(model.matrixWorld)
-
-    // Calculate camera rotation to look at the feature while maintaining distance
-    // Keep the camera at its current distance from the model center
-    const modelCenter = new THREE.Vector3(0, 0, 0) // Model is centered at origin
-    const currentDistance = camera.position.distanceTo(modelCenter)
+    // Determine which face the hotspot is on based on grid coordinates
+    const [gridX, gridY, gridZ] = featurePoint.grid
+    const divisions = { x: 6, y: 4, z: 4 }
     
-    // Calculate direction from model center to feature
-    const featureDirection = worldPosition.clone().sub(modelCenter).normalize()
+    // Calculate optimal model rotation to showcase the hotspot face
+    let targetRotationY = 0
+    let targetRotationX = 0
     
-    // Position camera at current distance along the feature direction
-    const newCameraPosition = modelCenter.clone().add(featureDirection.multiplyScalar(currentDistance))
+    if (gridX === 0) {
+      // Left face - rotate model to show left side
+      targetRotationY = Math.PI * 0.4
+    } else if (gridX === divisions.x - 1) {
+      // Right face - rotate model to show right side  
+      targetRotationY = -Math.PI * 0.4
+    } else if (gridZ === 0) {
+      // Front face - minimal rotation, mostly frontal view
+      targetRotationY = 0
+    } else if (gridZ === divisions.z - 1) {
+      // Back face - rotate to show back
+      targetRotationY = Math.PI * 0.8
+    }
+    
+    if (gridY === 0) {
+      // Bottom face - tilt to show bottom
+      targetRotationX = -Math.PI * 0.2
+    } else if (gridY === divisions.y - 1) {
+      // Top face - tilt to show top
+      targetRotationX = Math.PI * 0.2
+    }
 
-    // Animate camera to new position (gimbal-like rotation)
+    // Disable controls during animation
     controls.enabled = false
 
+    // Animate model rotation for optimal hotspot presentation
+    gsap.to(model.rotation, {
+      x: targetRotationX,
+      y: targetRotationY,
+      z: 0,
+      duration: 1.2,
+      ease: "power2.out"
+    })
+
+    // Calculate camera position that maintains good viewing distance
+    const modelCenter = new THREE.Vector3(0, 0, 0)
+    const currentDistance = camera.position.distanceTo(modelCenter)
+    
+    // Adjust camera to complement model rotation - move to opposite side for better viewing
+    let cameraOffsetY = targetRotationY * -0.6 // Counter-rotate camera
+    let cameraOffsetX = targetRotationX * -0.8 // Counter-tilt camera
+    
+    // Calculate camera position that works well with the model rotation
+    const cameraDistance = Math.max(currentDistance, 4.5) // Ensure minimum distance
+    const cameraY = 1.2 + Math.sin(cameraOffsetX) * 1.0
+    const cameraX = Math.sin(cameraOffsetY) * cameraDistance * 0.7
+    const cameraZ = Math.cos(cameraOffsetY) * cameraDistance * 0.7
+    
     gsap.to(camera.position, {
-      x: newCameraPosition.x,
-      y: newCameraPosition.y,
-      z: newCameraPosition.z,
-      duration: 1.0,
+      x: cameraX,
+      y: cameraY, 
+      z: cameraZ,
+      duration: 1.2,
       ease: "power2.out",
       onComplete: () => {
         controls.enabled = true
       }
     })
 
-    // Keep target at model center for gimbal-like behavior
+    // Keep camera target at model center
     gsap.to(controls.target, {
       x: modelCenter.x,
       y: modelCenter.y,
       z: modelCenter.z,
-      duration: 1.0,
+      duration: 1.2,
       ease: "power2.out",
     })
   }
 
   const resetCameraView = () => {
-    if (!cameraRef.current || !controlsRef.current) return
+    if (!cameraRef.current || !controlsRef.current || !modelRef.current) return
     
     const camera = cameraRef.current
     const controls = controlsRef.current
+    const model = modelRef.current
     
     controls.enabled = false
     setHasBeenTouched(false)
     
+    // Reset both camera AND model rotation to initial state
     gsap.to(camera.position, {
       x: CAMERA_POSITION.x,
       y: CAMERA_POSITION.y,
@@ -489,6 +767,15 @@ const Scene3D = ({
         controls.enabled = true
         controls.update()  // Force controls to update after reset
       }
+    })
+    
+    // Reset model rotation to initial orientation
+    gsap.to(model.rotation, {
+      x: 0,
+      y: 0,
+      z: 0,
+      duration: 1.0,
+      ease: "power2.out"
     })
     
     gsap.to(controls.target, {
@@ -503,12 +790,12 @@ const Scene3D = ({
     })
   }
 
-  // Expose reset function
+  // Expose reset function - use useCallback to prevent infinite renders
   useEffect(() => {
     if (onCameraChange) {
       onCameraChange({ hasMoved: hasBeenTouched, resetView: resetCameraView })
     }
-  }, [onCameraChange, hasBeenTouched])
+  }, [hasBeenTouched]) // Remove onCameraChange from deps to prevent infinite loop
 
   // Animation loop
   useEffect(() => {
@@ -534,6 +821,53 @@ const Scene3D = ({
   }, [])
 
   const handleCanvasClick = (event) => {
+    console.log('Canvas clicked! Debug mode:', debugMode)
+    
+    // Debug mode: find grid coordinates on model click
+    if (debugMode && modelRef.current) {
+      const rect = event.target.getBoundingClientRect()
+      const x = ((event.clientX - rect.left) / rect.width) * 2 - 1
+      const y = -((event.clientY - rect.top) / rect.height) * 2 + 1
+
+      const raycaster = new THREE.Raycaster()
+      raycaster.setFromCamera({ x, y }, cameraRef.current)
+
+      const intersects = raycaster.intersectObject(modelRef.current, true)
+      
+      if (intersects.length > 0) {
+        const point = intersects[0].point
+        const proxySystem = modelRef.current.userData.proxyBoxSystem
+        
+        // Find closest grid position
+        let closestGrid = [1, 1, 1] // Default center
+        let closestDistance = Infinity
+        
+        for (let x = 0; x < 4; x++) {
+          for (let y = 0; y < 3; y++) {
+            for (let z = 0; z < 3; z++) {
+              const gridPos = proxySystem.getGridPosition(x, y, z)
+              const distance = point.distanceTo(gridPos)
+              if (distance < closestDistance) {
+                closestDistance = distance
+                closestGrid = [x, y, z]
+              }
+            }
+          }
+        }
+        
+        const [gx, gy, gz] = closestGrid
+        const gridPos = proxySystem.getGridPosition(gx, gy, gz)
+        const gridNormal = proxySystem.getGridNormal(gx, gy, gz)
+        
+        console.log('🎯 Grid Coordinate Found:')
+        console.log(`Grid position: [${gx}, ${gy}, ${gz}]`)
+        console.log(`World position: [${gridPos.x.toFixed(4)}, ${gridPos.y.toFixed(4)}, ${gridPos.z.toFixed(4)}]`)
+        console.log(`Grid normal: [${gridNormal.x}, ${gridNormal.y}, ${gridNormal.z}]`)
+        console.log('Copy this to anchors.json:')
+        console.log(`{ "grid": [${gx}, ${gy}, ${gz}], "title": "Feature Title", "content": "Feature description" }`)
+      }
+    }
+    
     // Only close tooltip if not clicking on an anchor
     if (!event.target.closest('.anchor-point')) {
       onSceneClick()
@@ -546,20 +880,32 @@ const Scene3D = ({
         ref={canvasRef} 
         className="w-full h-full"
         onClick={handleCanvasClick}
+        onMouseDown={(e) => {
+          if (debugMode) {
+            console.log('Mouse down on canvas - debug mode active')
+          }
+        }}
       />
       
-      {/* Render anchor points */}
-      {modelInitialized && featurePoints.map((point, index) => (
-        <AnchorPoint
-          key={index}
-          point={point}
-          model={modelRef.current}
-          camera={cameraRef.current}
-          isRotating={isRotating}
-          onAnchorClick={onAnchorClick}
-          onAnchorFocus={focusOnFeaturePoint}
-        />
-      ))}
+      {/* Render 3D hotspots */}
+      {modelInitialized && featurePoints.map((point, index) => {
+        console.log(`Rendering 3D hotspot ${index}:`, point)
+        return (
+          <Hotspot3D
+            key={index}
+            point={point}
+            model={modelRef.current}
+            scene={sceneRef.current}
+            camera={cameraRef.current}
+            onHotspotClick={(point, screenPosition) => {
+              // Focus camera on hotspot first
+              focusOnFeaturePoint(point)
+              // Then show tooltip at screen position
+              onAnchorClick(point, screenPosition)
+            }}
+          />
+        )
+      })}
     </div>
   )
 }

@@ -74,3 +74,19 @@ anchors: [
 - OrbitControls
 
 All dependencies are loaded via CDN in the HTML file.
+
+
+---
+
+- Present the model in the rough center of the canvas
+- Surround the model with a proxy shape/rig with coordinates on which hotspots can be conveniently placed
+- Allow a user to orbit the model and click anchors manually, which opens the tooltip
+- Alternately allow a user to use the automated tour feature, which cycles through the anchors in turn and opens the tooltip
+- The proxy must move with the model to allow the hotspots to keep their position relative to the model
+- The anchors must only show on faces that are visible to the camera
+- When moving the model—either via the tour or manually—hide the hotspots until the model is at rest, and quickly fade the appropriate (i.e. visible) hotspots back in
+- When a user clicks or otherwise selects a hotspot—manually or via the tour—the model should be repositioned in such a way that the feature depicted by the hotspot is visible
+
+---
+
+https://interactivedemo.withgoogle.com/pixel-10-3d/?gl=us&hl=en-US&source_page=https%3A%2F%2Fstore.google.com%2Fproduct%2Fpixel_10%3Fhl%3Den-US

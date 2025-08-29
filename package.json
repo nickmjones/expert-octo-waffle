@@ -11,13 +11,14 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@react-three/drei": "^9.88.0",
+    "@react-three/fiber": "^8.15.0",
+    "gsap": "^3.12.5",
+    "lucide-react": "^0.300.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "three": "^0.165.0",
-    "@react-three/fiber": "^8.15.0",
-    "@react-three/drei": "^9.88.0",
-    "gsap": "^3.12.5",
-    "lucide-react": "^0.300.0"
+    "three-stdlib": "^2.36.0"
   },
   "devDependencies": {
     "@types/react": "^18.2.43",
@@ -32,7 +33,14 @@
     "tailwindcss": "^3.3.6",
     "vite": "^5.0.8"
   },
-  "keywords": ["3d", "threejs", "webgl", "product", "visualizer", "react"],
+  "keywords": [
+    "3d",
+    "threejs",
+    "webgl",
+    "product",
+    "visualizer",
+    "react"
+  ],
   "author": "",
   "license": "MIT"
 }
