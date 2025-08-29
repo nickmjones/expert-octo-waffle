@@ -215,7 +215,15 @@ const Hotspot3D = ({ point, model, scene, camera, onHotspotClick, isModelMoving 
 
       // Check if our hotspot was clicked
       for (const intersect of intersects) {
-        if (intersect.object.userData.isHotspot && intersect.object === hotspotRef.current) {
+        // Check if the clicked object is part of our hotspot group
+        let isOurHotspot = false
+        if (intersect.object.parent === hotspotRef.current) {
+          isOurHotspot = true
+        } else if (intersect.object === hotspotRef.current) {
+          isOurHotspot = true
+        }
+        
+        if (isOurHotspot) {
           // Calculate screen position for tooltip
           const vector = intersect.point.clone()
           vector.project(camera)
@@ -236,7 +244,7 @@ const Hotspot3D = ({ point, model, scene, camera, onHotspotClick, isModelMoving 
       canvas.addEventListener('click', handleClick)
       return () => canvas.removeEventListener('click', handleClick)
     }
-  }, [scene, point, onHotspotClick])
+  }, [scene, point, onHotspotClick, camera])
 
   return null // This component renders directly to the 3D scene
 }

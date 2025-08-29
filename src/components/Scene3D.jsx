@@ -260,11 +260,20 @@ const Scene3D = ({
   const controlsRef = useRef()
   const modelRef = useRef()
   const [modelInitialized, setModelInitialized] = useState(false)
+
+  // Debug data flow
+  useEffect(() => {
+    console.log('=== SCENE3D DATA DEBUG ===')
+    console.log('Tour points:', tourPoints)
+    console.log('Feature points:', featurePoints)
+    console.log('Current tour index:', currentTourIndex)
+  }, [tourPoints, featurePoints, currentTourIndex])
   const [isRotating, setIsRotating] = useState(false)
   const [isFirstLoad, setIsFirstLoad] = useState(true)
   const [hasBeenTouched, setHasBeenTouched] = useState(false)
   const [showGrid, setShowGrid] = useState(false)
   const [isModelMoving, setIsModelMoving] = useState(false)
+  const [cameraSphere, setCameraSphere] = useState(null)
   const animationFrameRef = useRef()
   const gridGroupRef = useRef()
   const initialCameraPosition = useRef(new THREE.Vector3(CAMERA_POSITION.x, CAMERA_POSITION.y, CAMERA_POSITION.z))
@@ -582,17 +591,116 @@ const Scene3D = ({
   }
 
   const animateCameraToPoint = (point) => {
-    console.log('=== TOUR POINT CLICKED ===')
-    console.log('Point data:', point)
-    console.log('Model ref:', !!modelRef.current)
-    console.log('Proxy system:', !!modelRef.current?.userData?.proxyBoxSystem)
+    console.log('=== TOUR NAVIGATION ===')
+    console.log('Tour point:', point)
     
+    // Simply focus on the associated feature point using grid-based positioning
+    if (point.featureIndex !== undefined && featurePoints[point.featureIndex]) {
+      const featurePoint = featurePoints[point.featureIndex]
+      console.log('Focusing on feature point:', featurePoint)
+      console.log('Grid coordinates:', featurePoint.grid)
+      
+      // Use the same positioning system as manual clicks
+      focusOnFeaturePoint(featurePoint)
+    } else {
+      console.warn('Tour point has no valid featureIndex or feature point not found')
+    }
+  }
+
+  // Camera sphere positioning system - aligned with actual hotspot positions
+  const calculateOptimalViewForHotspot = (featurePoint) => {
+    if (!featurePoint.grid || !modelRef.current) {
+      return {
+        cameraPos: new THREE.Vector3(2.2, 1.2, 2.8),
+        cameraTarget: new THREE.Vector3(0, 0, 0),
+        modelRotation: new THREE.Vector3(0, 0, 0)
+      }
+    }
+
+    const model = modelRef.current
+    const proxySystem = model.userData.proxyBoxSystem
+    
+    if (!proxySystem) {
+      console.warn('No proxy system found for camera positioning')
+      return {
+        cameraPos: new THREE.Vector3(2.2, 1.2, 2.8),
+        cameraTarget: new THREE.Vector3(0, 0, 0),
+        modelRotation: new THREE.Vector3(0, 0, 0)
+      }
+    }
+
+    const [gridX, gridY, gridZ] = featurePoint.grid
+    console.log(`=== CAMERA SPHERE POSITIONING ===`)
+    console.log(`Grid [${gridX}, ${gridY}, ${gridZ}]`)
+    
+    // Get the actual 3D position of the hotspot on the model
+    const hotspotLocalPos = proxySystem.getGridPosition(gridX, gridY, gridZ)
+    const hotspotWorldPos = hotspotLocalPos.clone()
+    model.localToWorld(hotspotWorldPos)
+    
+    console.log(`Hotspot world position: [${hotspotWorldPos.x.toFixed(2)}, ${hotspotWorldPos.y.toFixed(2)}, ${hotspotWorldPos.z.toFixed(2)}]`)
+    
+    // Calculate direction from model center to hotspot
+    const modelCenter = new THREE.Vector3(0, 0, 0)
+    const directionToHotspot = new THREE.Vector3().subVectors(hotspotWorldPos, modelCenter).normalize()
+    
+    // Camera sphere radius - safe distance from model
+    const sphereRadius = 3.5
+    
+    // Position camera on sphere surface in direction of hotspot
+    const cameraPos = directionToHotspot.multiplyScalar(sphereRadius)
+    
+    console.log(`Camera direction: [${directionToHotspot.x.toFixed(2)}, ${directionToHotspot.y.toFixed(2)}, ${directionToHotspot.z.toFixed(2)}]`)
+    console.log(`Camera position: [${cameraPos.x.toFixed(2)}, ${cameraPos.y.toFixed(2)}, ${cameraPos.z.toFixed(2)}]`)
+    
+    return {
+      cameraPos: cameraPos,
+      cameraTarget: hotspotWorldPos.clone(), // Look directly at the hotspot
+      modelRotation: new THREE.Vector3(0, 0, 0) // No model rotation needed
+    }
+  }
+
+  // Helper function to calculate where a hotspot appears on screen
+  const calculateHotspotScreenPosition = (featurePoint) => {
+    if (!modelRef.current || !cameraRef.current || !featurePoint.grid) {
+      // Return center screen as fallback
+      return {
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2
+      }
+    }
+
+    const model = modelRef.current
+    const camera = cameraRef.current
+    const proxySystem = model.userData.proxyBoxSystem
+
+    if (!proxySystem) {
+      return {
+        x: window.innerWidth / 2,
+        y: window.innerHeight / 2
+      }
+    }
+
+    // Get 3D position of hotspot
+    const localPosition = proxySystem.getGridPosition(featurePoint.grid[0], featurePoint.grid[1], featurePoint.grid[2])
+    
+    // Convert to world position
+    const worldPosition = localPosition.clone()
+    model.localToWorld(worldPosition)
+    
+    // Project to screen coordinates
+    const vector = worldPosition.clone()
+    vector.project(camera)
+    
+    return {
+      x: (vector.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-vector.y * 0.5 + 0.5) * window.innerHeight
+    }
+  }
+
+  const focusOnFeaturePoint = (featurePoint) => {
     if (!controlsRef.current || !cameraRef.current || !modelRef.current) {
-      console.error('Missing references:', {
-        controls: !!controlsRef.current,
-        camera: !!cameraRef.current,
-        model: !!modelRef.current
-      })
+      console.error('Missing references for hotspot focus')
       return
     }
     
@@ -601,161 +709,202 @@ const Scene3D = ({
     const model = modelRef.current
 
     controls.enabled = false
+    setIsModelMoving(true)
 
-    // Use tour point camera positions (restored from original working version)
-    let cameraPos = new THREE.Vector3(CAMERA_POSITION.x, CAMERA_POSITION.y, CAMERA_POSITION.z)
-    let cameraTarget = new THREE.Vector3(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z)
+    // Calculate optimal camera position based on hotspot location
+    const optimalCameraSetup = calculateOptimalViewForHotspot(featurePoint)
     
-    if (point.pos) {
-      cameraPos = point.pos.clone()
-      console.log('Tour camera position:', cameraPos)
-    }
+    // Check if we're already close to the optimal position for small adjustment
+    const currentDistance = camera.position.distanceTo(optimalCameraSetup.cameraPos)
+    const currentTargetDistance = controls.target.distanceTo(optimalCameraSetup.cameraTarget)
     
-    if (point.target) {
-      cameraTarget = point.target.clone()
-      console.log('Tour camera target:', cameraTarget)
-    }
+    // If we're already close (within 1 unit), make small adjustment
+    const shouldMakeSmallAdjustment = currentDistance < 1.0 && currentTargetDistance < 0.5
     
-    console.log('Animating camera from:', camera.position, 'to:', cameraPos)
-    console.log('Animating target from:', controls.target, 'to:', cameraTarget)
+    console.log('=== FOCUSING ON HOTSPOT ===')
+    console.log('Hotspot grid:', featurePoint.grid)
+    console.log('Target camera position:', optimalCameraSetup.cameraPos)
+    console.log('Current distance from target:', currentDistance.toFixed(2))
+    console.log('Small adjustment mode:', shouldMakeSmallAdjustment)
     
     try {
+      // Adjust animation duration based on movement size
+      const duration = shouldMakeSmallAdjustment ? 0.8 : 1.5
+      const easing = shouldMakeSmallAdjustment ? "power2.out" : "power2.inOut"
+      
+      // If making small adjustment, interpolate between current and target positions
+      let targetCameraPos = optimalCameraSetup.cameraPos
+      let targetCameraTarget = optimalCameraSetup.cameraTarget
+      let targetModelRotation = optimalCameraSetup.modelRotation
+      
+      if (shouldMakeSmallAdjustment) {
+        // Move only 30% of the way to optimal position for subtle adjustment
+        targetCameraPos = camera.position.clone().lerp(optimalCameraSetup.cameraPos, 0.3)
+        targetCameraTarget = controls.target.clone().lerp(optimalCameraSetup.cameraTarget, 0.3)
+        targetModelRotation = model.rotation.clone()
+        targetModelRotation.x = model.rotation.x + (optimalCameraSetup.modelRotation.x - model.rotation.x) * 0.3
+        targetModelRotation.y = model.rotation.y + (optimalCameraSetup.modelRotation.y - model.rotation.y) * 0.3
+      }
+
+      // Animate model rotation
+      gsap.to(model.rotation, {
+        x: targetModelRotation.x,
+        y: targetModelRotation.y,
+        z: targetModelRotation.z,
+        duration: duration,
+        ease: easing
+      })
+
       // Animate camera position
       gsap.to(camera.position, {
-        x: cameraPos.x,
-        y: cameraPos.y,
-        z: cameraPos.z,
-        duration: 1.5,
-        ease: "power2.inOut"
+        x: targetCameraPos.x,
+        y: targetCameraPos.y,
+        z: targetCameraPos.z,
+        duration: duration,
+        ease: easing
       })
       
       // Animate camera target
       gsap.to(controls.target, {
-        x: cameraTarget.x,
-        y: cameraTarget.y,
-        z: cameraTarget.z,
-        duration: 1.5,
-        ease: "power2.inOut",
+        x: targetCameraTarget.x,
+        y: targetCameraTarget.y,
+        z: targetCameraTarget.z,
+        duration: duration,
+        ease: easing,
         onUpdate: () => {
           controls.update()
         },
         onComplete: () => {
           controls.enabled = true
-        
-        // Auto-open tooltip by simulating click on the actual anchor element
-        if (point.featureIndex !== undefined && featurePoints[point.featureIndex]) {
-          const featurePoint = featurePoints[point.featureIndex]
-          // Wait for camera to settle and anchors to appear, then find and click the anchor
+          setIsModelMoving(false)
+          
+          // Auto-trigger tooltip after camera settles - faster now
+          const tooltipDelay = shouldMakeSmallAdjustment ? 200 : 400
           setTimeout(() => {
-            console.log('Tour looking for anchor to auto-click:', featurePoint.header)
+            console.log('=== HOTSPOT TOOLTIP DEBUG ===')
+            console.log('Original feature point passed to focusOnFeaturePoint:', featurePoint)
+            console.log('Grid:', featurePoint.grid)
+            console.log('Header:', featurePoint.header)
+            console.log('Title:', featurePoint.title) 
+            console.log('Subtext:', featurePoint.subtext)
+            console.log('Content:', featurePoint.content)
             
-            // Find the anchor element that matches this feature point
-            const anchorElements = document.querySelectorAll('.anchor-point')
-            console.log('Found anchor elements:', anchorElements.length)
-            
-            // For now, simulate the anchor click programmatically
             if (onAnchorClick) {
-              console.log('Tour triggering tooltip for:', featurePoint.header)
-              onAnchorClick(featurePoint, null)
+              const screenPosition = calculateHotspotScreenPosition(featurePoint)
+              console.log('Calculated screen position:', screenPosition)
+              console.log('About to call onAnchorClick with:', featurePoint)
+              onAnchorClick(featurePoint, screenPosition)
             }
-          }, 1200) // Longer delay to let anchors fade in
-        }
+          }, tooltipDelay)
         }
       })
     } catch (error) {
-      console.error('Error animating model rotation:', error)
+      console.error('Error animating camera for hotspot:', error)
       controls.enabled = true
+      setIsModelMoving(false)
     }
   }
 
-  const focusOnFeaturePoint = (featurePoint) => {
-    if (!modelRef.current || !cameraRef.current || !controlsRef.current) return
+  // Create camera sphere visualization
+  const createCameraSphere = () => {
+    if (!sceneRef.current) return
 
-    const model = modelRef.current
-    const camera = cameraRef.current
-    const controls = controlsRef.current
+    const scene = sceneRef.current
+    const sphereRadius = 3.5
 
-    // Determine which face the hotspot is on based on grid coordinates
-    const [gridX, gridY, gridZ] = featurePoint.grid
-    const divisions = { x: 6, y: 4, z: 4 }
-    
-    // Calculate optimal model rotation to showcase the hotspot face
-    let targetRotationY = 0
-    let targetRotationX = 0
-    
-    if (gridX === 0) {
-      // Left face - rotate model to show left side
-      targetRotationY = Math.PI * 0.4
-    } else if (gridX === divisions.x - 1) {
-      // Right face - rotate model to show right side  
-      targetRotationY = -Math.PI * 0.4
-    } else if (gridZ === 0) {
-      // Front face - minimal rotation, mostly frontal view
-      targetRotationY = 0
-    } else if (gridZ === divisions.z - 1) {
-      // Back face - rotate to show back
-      targetRotationY = Math.PI * 0.8
-    }
-    
-    if (gridY === 0) {
-      // Bottom face - tilt to show bottom
-      targetRotationX = -Math.PI * 0.2
-    } else if (gridY === divisions.y - 1) {
-      // Top face - tilt to show top
-      targetRotationX = Math.PI * 0.2
-    }
-
-    // Disable controls during animation
-    controls.enabled = false
-    setIsModelMoving(true)
-
-    // Animate model rotation for optimal hotspot presentation
-    gsap.to(model.rotation, {
-      x: targetRotationX,
-      y: targetRotationY,
-      z: 0,
-      duration: 1.2,
-      ease: "power2.out"
+    // Create wireframe sphere
+    const sphereGeometry = new THREE.SphereGeometry(sphereRadius, 32, 16)
+    const sphereMaterial = new THREE.MeshBasicMaterial({ 
+      color: 0x00ff00, 
+      wireframe: true, 
+      transparent: true, 
+      opacity: 0.3 
     })
+    const sphere = new THREE.Mesh(sphereGeometry, sphereMaterial)
 
-    // Calculate camera position that maintains good viewing distance
-    const modelCenter = new THREE.Vector3(0, 0, 0)
-    const currentDistance = camera.position.distanceTo(modelCenter)
+    // Create camera position markers for each hotspot - aligned with actual positions
+    const markerGroup = new THREE.Group()
     
-    // Adjust camera to complement model rotation - move to opposite side for better viewing
-    let cameraOffsetY = targetRotationY * -0.6 // Counter-rotate camera
-    let cameraOffsetX = targetRotationX * -0.8 // Counter-tilt camera
-    
-    // Calculate camera position that works well with the model rotation
-    const cameraDistance = Math.max(currentDistance, 4.5) // Ensure minimum distance
-    const cameraY = 1.2 + Math.sin(cameraOffsetX) * 1.0
-    const cameraX = Math.sin(cameraOffsetY) * cameraDistance * 0.7
-    const cameraZ = Math.cos(cameraOffsetY) * cameraDistance * 0.7
-    
-    gsap.to(camera.position, {
-      x: cameraX,
-      y: cameraY, 
-      z: cameraZ,
-      duration: 1.2,
-      ease: "power2.out",
-      onComplete: () => {
-        controls.enabled = true
-        // Add delay before stopping movement state so hotspots can settle
-        setTimeout(() => {
-          setIsModelMoving(false)
-        }, 200)
+    if (featurePoints && modelRef.current) {
+      const model = modelRef.current
+      const proxySystem = model.userData.proxyBoxSystem
+      
+      if (proxySystem) {
+        featurePoints.forEach((point, index) => {
+          if (point.grid) {
+            const [gridX, gridY, gridZ] = point.grid
+            
+            // Get actual hotspot position
+            const hotspotLocalPos = proxySystem.getGridPosition(gridX, gridY, gridZ)
+            const hotspotWorldPos = hotspotLocalPos.clone()
+            model.localToWorld(hotspotWorldPos)
+            
+            // Calculate camera position aligned with hotspot
+            const modelCenter = new THREE.Vector3(0, 0, 0)
+            const directionToHotspot = new THREE.Vector3().subVectors(hotspotWorldPos, modelCenter).normalize()
+            const cameraPos = directionToHotspot.multiplyScalar(sphereRadius)
+            
+            // Create camera position marker (red)
+            const markerGeometry = new THREE.SphereGeometry(0.15, 8, 6)
+            const markerMaterial = new THREE.MeshBasicMaterial({ color: 0xff0000 })
+            const marker = new THREE.Mesh(markerGeometry, markerMaterial)
+            marker.position.copy(cameraPos)
+            
+            // Create hotspot position marker (blue)
+            const hotspotMarkerGeometry = new THREE.SphereGeometry(0.08, 8, 6)
+            const hotspotMarkerMaterial = new THREE.MeshBasicMaterial({ color: 0x0000ff })
+            const hotspotMarker = new THREE.Mesh(hotspotMarkerGeometry, hotspotMarkerMaterial)
+            hotspotMarker.position.copy(hotspotWorldPos)
+            
+            // Add line from camera position to hotspot (green)
+            const lineGeometry = new THREE.BufferGeometry().setFromPoints([
+              cameraPos,
+              hotspotWorldPos
+            ])
+            const lineMaterial = new THREE.LineBasicMaterial({ color: 0x00ff00, opacity: 0.8, transparent: true })
+            const line = new THREE.Line(lineGeometry, lineMaterial)
+            
+            markerGroup.add(marker)       // Red camera position
+            markerGroup.add(hotspotMarker) // Blue hotspot position  
+            markerGroup.add(line)         // Green sight line
+          }
+        })
       }
-    })
+    }
 
-    // Keep camera target at model center
-    gsap.to(controls.target, {
-      x: modelCenter.x,
-      y: modelCenter.y,
-      z: modelCenter.z,
-      duration: 1.2,
-      ease: "power2.out",
-    })
+    const sphereGroup = new THREE.Group()
+    sphereGroup.add(sphere)
+    sphereGroup.add(markerGroup)
+    
+    scene.add(sphereGroup)
+    setCameraSphere(sphereGroup)
+    
+    console.log('Camera sphere visualization created')
   }
+
+  // Toggle camera sphere visibility
+  const toggleCameraSphere = () => {
+    if (cameraSphere) {
+      sceneRef.current.remove(cameraSphere)
+      setCameraSphere(null)
+      console.log('Camera sphere hidden')
+    } else {
+      createCameraSphere()
+    }
+  }
+
+  // Add keyboard shortcut for sphere toggle
+  useEffect(() => {
+    const handleKeyPress = (event) => {
+      if (event.key === 's' && event.ctrlKey) {
+        event.preventDefault()
+        toggleCameraSphere()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyPress)
+    return () => window.removeEventListener('keydown', handleKeyPress)
+  }, [cameraSphere, featurePoints])
 
   const resetCameraView = () => {
     if (!cameraRef.current || !controlsRef.current || !modelRef.current) return
@@ -914,11 +1063,17 @@ const Scene3D = ({
             scene={sceneRef.current}
             camera={cameraRef.current}
             isModelMoving={isModelMoving}
-            onHotspotClick={(point, screenPosition) => {
-              // Focus camera on hotspot first
-              focusOnFeaturePoint(point)
-              // Then show tooltip at screen position
-              onAnchorClick(point, screenPosition)
+            onHotspotClick={(clickedPoint, screenPosition) => {
+              console.log('=== 3D HOTSPOT CLICKED ===')
+              console.log('Original feature point from map:', point)
+              console.log('Clicked point from Hotspot3D:', clickedPoint)
+              console.log('Are they the same object?', point === clickedPoint)
+              console.log('Grid comparison - original:', point.grid, 'clicked:', clickedPoint.grid)
+              console.log('Header comparison - original:', point.header, 'clicked:', clickedPoint.header)
+              console.log('Screen position from click:', screenPosition)
+              
+              // Focus camera and show tooltip (tooltip will be handled after camera settles)
+              focusOnFeaturePoint(clickedPoint)
             }}
           />
         )

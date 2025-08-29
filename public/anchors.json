@@ -1,9 +1,9 @@
 {
   "tourPoints": [
-    { "pos": [2.5, 1.2, 1.5], "target": [0, 0, 0], "featureIndex": 0 },
-    { "pos": [1.5, 1.2, -2.5], "target": [0, 0, 0], "featureIndex": 1 },
-    { "pos": [0.5, 2.5, 0.5], "target": [0, 0, 0], "featureIndex": 2 },
-    { "pos": [-1.5, 1.0, 2.5], "target": [0, 0, 0], "featureIndex": 3 }
+    { "featureIndex": 0 },
+    { "featureIndex": 1 },
+    { "featureIndex": 2 },
+    { "featureIndex": 3 }
   ],
   "featurePoints": [
     { 
