@@ -296,6 +296,7 @@ const Scene3D = ({
   const controlsRef = useRef()
   const modelRef = useRef()
   const [modelInitialized, setModelInitialized] = useState(false)
+  const [isModelSwitching, setIsModelSwitching] = useState(false)
 
   // Debug data flow
   useEffect(() => {
@@ -507,6 +508,9 @@ const Scene3D = ({
   }, [hasBeenTouched]) // Remove function deps to prevent infinite loop
 
   const loadModel = async (modelUrl) => {
+    // Hide hotspots during model switching
+    setIsModelSwitching(true)
+    
     // Notify that loading has started (for swatch animation)
     if (onLoadingStart) {
       onLoadingStart()
@@ -625,6 +629,7 @@ const Scene3D = ({
           setTimeout(() => {
             setModelInitialized(true)
             setIsFirstLoad(false)
+            setIsModelSwitching(false) // Show hotspots when model is ready
             onModelLoaded()
             
             // Start preloading other models after first load completes
@@ -636,11 +641,27 @@ const Scene3D = ({
       } else {
         // Subsequent loads: no animation - proxy already created and ready
         setModelInitialized(true)
+        setIsModelSwitching(false) // Show hotspots when model is ready
         onModelLoaded()
+        
+        // Simulate the effect of clicking the model to update hotspots
+        setTimeout(() => {
+          if (controlsRef.current) {
+            // Trigger the same sequence that happens when you click the model
+            controlsRef.current.dispatchEvent({ type: 'start' })
+            setTimeout(() => {
+              controlsRef.current.dispatchEvent({ type: 'change' })
+              setTimeout(() => {
+                controlsRef.current.dispatchEvent({ type: 'end' })
+              }, 50)
+            }, 50)
+          }
+        }, 100)
       }
 
     } catch (error) {
       console.error('Failed to load model:', error)
+      setIsModelSwitching(false) // Show hotspots on error
     }
   }
 
@@ -709,7 +730,7 @@ const Scene3D = ({
     
     return {
       cameraPos: cameraPos,
-      cameraTarget: hotspotWorldPos.clone(), // Look directly at the hotspot
+      cameraTarget: modelCenter.clone(), // Keep orbit center at model center, not hotspot
       modelRotation: new THREE.Vector3(0, 0, 0) // No model rotation needed
     }
   }
@@ -1009,10 +1030,22 @@ const Scene3D = ({
     })
   }
 
-  // Expose reset function - use useCallback to prevent infinite renders
+  // Force hotspot recalculation (useful after model changes)
+  const forceHotspotUpdate = () => {
+    if (controlsRef.current) {
+      console.log('Forcing hotspot recalculation via controls update')
+      controlsRef.current.update()
+    }
+  }
+
+  // Expose reset and update functions - use useCallback to prevent infinite renders
   useEffect(() => {
     if (onCameraChange) {
-      onCameraChange({ hasMoved: hasBeenTouched, resetView: resetCameraView })
+      onCameraChange({ 
+        hasMoved: hasBeenTouched, 
+        resetView: resetCameraView,
+        forceHotspotUpdate: forceHotspotUpdate
+      })
     }
   }, [hasBeenTouched]) // Remove onCameraChange from deps to prevent infinite loop
 
@@ -1106,12 +1139,11 @@ const Scene3D = ({
         }}
       />
       
-      {/* Render 3D hotspots */}
-      {modelInitialized && featurePoints.map((point, index) => {
-        console.log(`Rendering 3D hotspot ${index}:`, point)
+      {/* Render 3D hotspots - hide during model switching */}
+      {modelInitialized && !isModelSwitching && featurePoints.map((point, index) => {
         return (
           <Hotspot3D
-            key={index}
+            key={`${modelPath}-${index}`} // Force remount when model changes
             point={point}
             model={modelRef.current}
             scene={sceneRef.current}

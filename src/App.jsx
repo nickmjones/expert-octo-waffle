@@ -81,6 +81,14 @@ function App() {
   const handleModelLoaded = () => {
     setIsLoading(false)
     setIsModelLoading(false)
+    
+    // Force hotspot update after model change (excluding first load)
+    if (!isLoading && cameraInfo.forceHotspotUpdate) {
+      setTimeout(() => {
+        console.log('Triggering hotspot update after model change')
+        cameraInfo.forceHotspotUpdate()
+      }, 100) // Small delay to ensure hotspots are mounted
+    }
   }
 
   const handleCameraChange = (info) => {
