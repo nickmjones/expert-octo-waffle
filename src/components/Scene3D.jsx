@@ -12,14 +12,50 @@ import { centerModel } from '../utils/modelUtils'
 const CAMERA_POSITION = { x: 2.2, y: 1.2, z: 2.8 }
 const CAMERA_TARGET = { x: 0, y: -0.1, z: 0 }
 
-// Enhanced anti-aliasing configuration
+// Enhanced anti-aliasing configuration with mobile optimization
 const getOptimalPixelRatio = () => {
   const baseRatio = window.devicePixelRatio || 1
-  const maxRatio = 3
+  const screenWidth = window.innerWidth
+  const screenHeight = window.innerHeight
+  const isMobile = screenWidth < 768
+  const isTablet = screenWidth >= 768 && screenWidth < 1024
+  const isHighDPI = baseRatio > 1
+  const isVeryHighDPI = baseRatio > 2
   
-  // Use higher multiplier for devices that can handle it
-  const multiplier = baseRatio <= 1 ? 2 : 1.5
-  return Math.min(baseRatio * multiplier, maxRatio)
+  console.log(`Screen: ${screenWidth}x${screenHeight}, Device pixel ratio: ${baseRatio}, isMobile: ${isMobile}, isTablet: ${isTablet}, isHighDPI: ${isHighDPI}`)
+  
+  // For mobile devices
+  if (isMobile) {
+    if (isVeryHighDPI) {
+      // Very high DPI mobile (iPhone Pro, Samsung Galaxy S series, etc.)
+      const ratio = Math.min(baseRatio, 3) // Cap at 3x for performance
+      console.log(`Mobile very high-DPI: using pixel ratio ${ratio}`)
+      return ratio
+    } else if (isHighDPI) {
+      // Standard high DPI mobile (most modern phones)
+      const ratio = Math.min(baseRatio * 1.1, 2.5) // Slight boost for sharpness
+      console.log(`Mobile high-DPI: using pixel ratio ${ratio}`)
+      return ratio
+    } else {
+      // Low DPI mobile (older phones or Android devices)
+      console.log('Mobile low-DPI: using ratio 2')
+      return 2
+    }
+  }
+  
+  // For tablet devices
+  if (isTablet) {
+    const ratio = Math.min(baseRatio * 1.2, 2.8) // Tablets can handle slightly higher ratios
+    console.log(`Tablet: using pixel ratio ${ratio}`)
+    return ratio
+  }
+  
+  // For desktop screens
+  const maxRatio = 2.5 // Desktop performance cap
+  const multiplier = baseRatio <= 1 ? 2 : 1.25
+  const ratio = Math.min(baseRatio * multiplier, maxRatio)
+  console.log(`Desktop: using pixel ratio ${ratio}`)
+  return ratio
 }
 
 // Create a proxy box that shadows the model exactly
@@ -342,20 +378,38 @@ const Scene3D = ({
     // Add lighting
     addArtisticLighting(scene)
 
-    // Handle window resize
+    // Handle window resize with enhanced pixel ratio management
     const handleResize = () => {
       const newAspectRatio = window.innerWidth / window.innerHeight
       camera.aspect = newAspectRatio
       camera.updateProjectionMatrix()
       renderer.setSize(window.innerWidth, window.innerHeight)
-      // Maintain optimal pixel ratio after resize
-      renderer.setPixelRatio(getOptimalPixelRatio())
+      
+      // Recalculate and update optimal pixel ratio for new screen size
+      const newPixelRatio = getOptimalPixelRatio()
+      console.log(`Resize event: updating pixel ratio to ${newPixelRatio} for screen ${window.innerWidth}x${window.innerHeight}`)
+      renderer.setPixelRatio(newPixelRatio)
+      
+      // Force a render after resize to apply new pixel ratio immediately
+      if (sceneRef.current && cameraRef.current) {
+        renderer.render(sceneRef.current, cameraRef.current)
+      }
+    }
+
+    // Handle orientation changes on mobile devices
+    const handleOrientationChange = () => {
+      // Small delay to ensure window dimensions are updated after orientation change
+      setTimeout(() => {
+        handleResize()
+      }, 100)
     }
 
     window.addEventListener('resize', handleResize)
+    window.addEventListener('orientationchange', handleOrientationChange)
 
     return () => {
       window.removeEventListener('resize', handleResize)
+      window.removeEventListener('orientationchange', handleOrientationChange)
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current)
       }

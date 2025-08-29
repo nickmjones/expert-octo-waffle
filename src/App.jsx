@@ -2,7 +2,9 @@ import { useState, useEffect } from 'react'
 import Scene3D from './components/Scene3D'
 import ColorSwatches from './components/ColorSwatches'
 import TourNavigation from './components/TourNavigation'
+import MobileNavigation from './components/MobileNavigation'
 import FeatureTooltip from './components/FeatureTooltip'
+import MobileTooltip from './components/MobileTooltip'
 import LoadingScreen from './components/LoadingScreen'
 import ResetViewButton from './components/ResetViewButton'
 import { useAnchorData } from './hooks/useAnchorData'
@@ -30,8 +32,20 @@ function App() {
   const [loadingProgress, setLoadingProgress] = useState({ loaded: 0, total: 0, currentAsset: '' })
   const [tooltip, setTooltip] = useState({ visible: false, point: null, position: null })
   const [cameraInfo, setCameraInfo] = useState({ hasMoved: false, resetView: null })
+  const [isMobile, setIsMobile] = useState(false)
   
   const { tourPoints, featurePoints, loading: dataLoading } = useAnchorData()
+
+  // Responsive breakpoint detection
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth < 768) // md breakpoint
+    }
+    
+    checkMobile()
+    window.addEventListener('resize', checkMobile)
+    return () => window.removeEventListener('resize', checkMobile)
+  }, [])
 
   const currentModel = models[currentModelIndex]
 
@@ -110,33 +124,60 @@ function App() {
       {/* Loading Screen */}
       {isLoading && <LoadingScreen progress={loadingProgress} />}
 
-      {/* Color Swatches - Always visible */}
-      <ColorSwatches
-        currentIndex={currentModelIndex}
-        loadingIndex={isModelLoading ? loadingModelIndex : null}
-        onModelChange={handleModelChange}
-      />
-
-      {/* Other UI Components - Only when not loading */}
+      {/* Responsive Navigation */}
       {!isLoading && (
         <>
-          <TourNavigation
-            currentIndex={currentTourIndex}
-            total={tourPoints.length}
-            onTourChange={handleTourChange}
-          />
-          
-          <ResetViewButton
-            isVisible={cameraInfo.hasMoved}
-            onReset={handleResetView}
-          />
+          {isMobile ? (
+            // Mobile: Consolidated navigation with color tray
+            <MobileNavigation
+              currentTourIndex={currentTourIndex}
+              totalTourPoints={tourPoints.length}
+              onTourChange={handleTourChange}
+              onReset={handleResetView}
+              showResetButton={cameraInfo.hasMoved}
+              currentModelIndex={currentModelIndex}
+              models={models}
+              onModelChange={handleModelChange}
+              isModelLoading={isModelLoading}
+              loadingModelIndex={loadingModelIndex}
+            />
+          ) : (
+            // Desktop: Separate components
+            <>
+              <ColorSwatches
+                currentIndex={currentModelIndex}
+                loadingIndex={isModelLoading ? loadingModelIndex : null}
+                onModelChange={handleModelChange}
+              />
+              
+              <TourNavigation
+                currentIndex={currentTourIndex}
+                total={tourPoints.length}
+                onTourChange={handleTourChange}
+              />
+              
+              <ResetViewButton
+                isVisible={cameraInfo.hasMoved}
+                onReset={handleResetView}
+              />
+            </>
+          )}
           
           {tooltip.visible && (
-            <FeatureTooltip
-              point={tooltip.point}
-              position={tooltip.position}
-              onClose={hideTooltip}
-            />
+            <>
+              {isMobile ? (
+                <MobileTooltip
+                  point={tooltip.point}
+                  onClose={hideTooltip}
+                />
+              ) : (
+                <FeatureTooltip
+                  point={tooltip.point}
+                  position={tooltip.position}
+                  onClose={hideTooltip}
+                />
+              )}
+            </>
           )}
         </>
       )}
