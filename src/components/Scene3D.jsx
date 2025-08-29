@@ -264,6 +264,7 @@ const Scene3D = ({
   const [isFirstLoad, setIsFirstLoad] = useState(true)
   const [hasBeenTouched, setHasBeenTouched] = useState(false)
   const [showGrid, setShowGrid] = useState(false)
+  const [isModelMoving, setIsModelMoving] = useState(false)
   const animationFrameRef = useRef()
   const gridGroupRef = useRef()
   const initialCameraPosition = useRef(new THREE.Vector3(CAMERA_POSITION.x, CAMERA_POSITION.y, CAMERA_POSITION.z))
@@ -408,6 +409,7 @@ const Scene3D = ({
 
     const handleControlStart = () => {
       setIsRotating(true)
+      setIsModelMoving(true)
       setHasBeenTouched(true)
       // Hide tooltip immediately when user starts manipulating
       if (onSceneClick) {
@@ -417,6 +419,10 @@ const Scene3D = ({
 
     const handleControlEnd = () => {
       setIsRotating(false)
+      // Add small delay before stopping movement for smooth fade-in
+      setTimeout(() => {
+        setIsModelMoving(false)
+      }, 300)
     }
 
     const handleControlChange = () => {
@@ -701,6 +707,7 @@ const Scene3D = ({
 
     // Disable controls during animation
     controls.enabled = false
+    setIsModelMoving(true)
 
     // Animate model rotation for optimal hotspot presentation
     gsap.to(model.rotation, {
@@ -733,6 +740,10 @@ const Scene3D = ({
       ease: "power2.out",
       onComplete: () => {
         controls.enabled = true
+        // Add delay before stopping movement state so hotspots can settle
+        setTimeout(() => {
+          setIsModelMoving(false)
+        }, 200)
       }
     })
 
@@ -755,6 +766,7 @@ const Scene3D = ({
     
     controls.enabled = false
     setHasBeenTouched(false)
+    setIsModelMoving(true)
     
     // Reset both camera AND model rotation to initial state
     gsap.to(camera.position, {
@@ -766,6 +778,10 @@ const Scene3D = ({
       onComplete: () => {
         controls.enabled = true
         controls.update()  // Force controls to update after reset
+        // Add delay before stopping movement state
+        setTimeout(() => {
+          setIsModelMoving(false)
+        }, 200)
       }
     })
     
@@ -897,6 +913,7 @@ const Scene3D = ({
             model={modelRef.current}
             scene={sceneRef.current}
             camera={cameraRef.current}
+            isModelMoving={isModelMoving}
             onHotspotClick={(point, screenPosition) => {
               // Focus camera on hotspot first
               focusOnFeaturePoint(point)
