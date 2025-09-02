@@ -297,6 +297,9 @@ const Scene3D = ({
   const modelRef = useRef()
   const [modelInitialized, setModelInitialized] = useState(false)
   const [isModelSwitching, setIsModelSwitching] = useState(false)
+  const [showDebugSphere, setShowDebugSphere] = useState(false)
+  const [showLights, setShowLights] = useState(false)
+  const [lightIntensities, setLightIntensities] = useState(LIGHTING_DEFAULTS)
 
   // Debug data flow
   useEffect(() => {
@@ -311,20 +314,43 @@ const Scene3D = ({
   const [showGrid, setShowGrid] = useState(false)
   const [isModelMoving, setIsModelMoving] = useState(false)
   const [cameraSphere, setCameraSphere] = useState(null)
+  const [debugSphere, setDebugSphere] = useState(null)
+  const [lightVisualization, setLightVisualization] = useState(null)
+  const [codeSnippetModal, setCodeSnippetModal] = useState(null)
   const animationFrameRef = useRef()
   const gridGroupRef = useRef()
+  const lightsRef = useRef()
   const initialCameraPosition = useRef(new THREE.Vector3(CAMERA_POSITION.x, CAMERA_POSITION.y, CAMERA_POSITION.z))
   const initialCameraTarget = useRef(new THREE.Vector3(CAMERA_TARGET.x, CAMERA_TARGET.y, CAMERA_TARGET.z))
 
   // Add keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (debugMode && event.key === 'd' && event.ctrlKey) {
-        console.log('🎯 Debug mode activated via Ctrl+D - click on model to find coordinates')
+      console.log('Key pressed:', event.key, 'Target:', event.target.tagName)
+      
+      // Ignore keypresses when user is typing in input fields
+      if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') {
+        console.log('Ignoring key press in input field')
+        return
+      }
+      
+      if (debugMode && event.key === 'd') {
+        console.log('🎯 Debug mode activated via D key - click on model to find coordinates')
       }
       
       if (event.key === 'g' || event.key === 'G') {
+        console.log('Toggling grid visualization')
         setShowGrid(prev => !prev)
+      }
+      
+      if (event.key === 's' || event.key === 'S') {
+        console.log('Toggling debug sphere')
+        setShowDebugSphere(prev => !prev)
+      }
+      
+      if (event.key === 'l' || event.key === 'L') {
+        console.log('Toggling light visualization')
+        setShowLights(prev => !prev)
       }
     }
 
@@ -365,7 +391,7 @@ const Scene3D = ({
     renderer.toneMappingExposure = 1.0
     
     // Additional sampling improvements
-    renderer.shadowMap.enabled = false // Disable shadows for better performance with higher sampling
+    renderer.shadowMap.enabled = true // Disable shadows for better performance with higher sampling
     renderer.sortObjects = true // Enable object sorting for better transparency handling
     rendererRef.current = renderer
 
@@ -376,8 +402,9 @@ const Scene3D = ({
     controls.screenSpacePanning = false
     controlsRef.current = controls
 
-    // Add lighting
-    addArtisticLighting(scene)
+    // Add lighting with current intensities
+    const lights = addArtisticLighting(scene, lightIntensities)
+    lightsRef.current = lights
 
     // Handle window resize with enhanced pixel ratio management
     const handleResize = () => {
@@ -463,6 +490,54 @@ const Scene3D = ({
       }
     }
   }, [showGrid, modelInitialized])
+
+  // Handle debug sphere visibility
+  useEffect(() => {
+    if (!sceneRef.current) return
+
+    if (showDebugSphere) {
+      if (!debugSphere) {
+        const sphere = createDebugCameraSphere()
+        setDebugSphere(sphere)
+      }
+    } else {
+      if (debugSphere) {
+        sceneRef.current.remove(debugSphere)
+        setDebugSphere(null)
+      }
+    }
+  }, [showDebugSphere, modelInitialized])
+
+  // Handle light visualization
+  useEffect(() => {
+    if (!sceneRef.current) return
+
+    if (showLights) {
+      if (!lightVisualization) {
+        const lights = createLightVisualization(sceneRef.current)
+        setLightVisualization(lights)
+      }
+    } else {
+      if (lightVisualization) {
+        sceneRef.current.remove(lightVisualization)
+        setLightVisualization(null)
+      }
+    }
+  }, [showLights, modelInitialized])
+
+
+  // Update light intensities when they change
+  useEffect(() => {
+    if (lightsRef.current) {
+      const lights = lightsRef.current
+      lights.keyLight.intensity = lightIntensities.key
+      lights.fillLight.intensity = lightIntensities.fill
+      lights.rightFillLight.intensity = lightIntensities.rightFill
+      lights.bottomLight.intensity = lightIntensities.bottom
+      lights.rimLight.intensity = lightIntensities.rim
+      lights.ambientLight.intensity = lightIntensities.ambient
+    }
+  }, [lightIntensities])
 
   // Set up orbit controls events
   useEffect(() => {
@@ -719,6 +794,17 @@ const Scene3D = ({
     const modelCenter = new THREE.Vector3(0, 0, 0)
     const directionToHotspot = new THREE.Vector3().subVectors(hotspotWorldPos, modelCenter).normalize()
     
+    // Special camera positioning for specific hotspots
+    if (gridX === 3 && gridY === 2 && gridZ === 2) {
+      console.log('Applying FRONT camera position for [3,2,2]')
+      // Set camera to FRONT position (0, 0, sphereRadius)
+      directionToHotspot.set(0, 0, 1) // Point straight forward
+    } else if (gridX === 3 && gridY === 2 && gridZ === 3) {
+      console.log('Applying N-FRONT camera position for [3,2,3]')
+      // Use the N-FRONT position from debug sphere - north of FRONT vertex
+      directionToHotspot.set(0, 0.3, 0.95).normalize()
+    }
+    
     // Camera sphere radius - safe distance from model
     const sphereRadius = 3.5
     
@@ -830,13 +916,45 @@ const Scene3D = ({
         ease: easing
       })
 
-      // Animate camera position
-      gsap.to(camera.position, {
-        x: targetCameraPos.x,
-        y: targetCameraPos.y,
-        z: targetCameraPos.z,
+      // Animate camera position using spherical interpolation to avoid going through model
+      const startPos = camera.position.clone()
+      const endPos = targetCameraPos.clone()
+      
+      // Ensure both positions are on the same sphere radius
+      const sphereRadius = startPos.length()
+      endPos.normalize().multiplyScalar(sphereRadius)
+      
+      gsap.to({ progress: 0 }, {
+        progress: 1,
         duration: duration,
-        ease: easing
+        ease: easing,
+        onUpdate: function() {
+          // Use spherical linear interpolation (SLERP) for smooth arc movement
+          const progress = this.targets()[0].progress
+          
+          // Convert to unit vectors for SLERP
+          const startDir = startPos.clone().normalize()
+          const endDir = endPos.clone().normalize()
+          
+          // Calculate the angle between vectors
+          const dot = startDir.dot(endDir)
+          const angle = Math.acos(Math.max(-1, Math.min(1, dot)))
+          
+          // Handle case where vectors are very close (avoid division by zero)
+          if (angle < 0.01) {
+            camera.position.lerpVectors(startPos, endPos, progress)
+          } else {
+            // Spherical interpolation
+            const sin = Math.sin(angle)
+            const startWeight = Math.sin((1 - progress) * angle) / sin
+            const endWeight = Math.sin(progress * angle) / sin
+            
+            const interpolatedDir = startDir.clone().multiplyScalar(startWeight)
+              .add(endDir.clone().multiplyScalar(endWeight))
+            
+            camera.position.copy(interpolatedDir.multiplyScalar(sphereRadius))
+          }
+        }
       })
       
       // Animate camera target
@@ -878,6 +996,137 @@ const Scene3D = ({
       controls.enabled = true
       setIsModelMoving(false)
     }
+  }
+
+  // Create labeled debug camera sphere with vertex coordinates
+  const createDebugCameraSphere = () => {
+    if (!sceneRef.current) return
+
+    const scene = sceneRef.current
+    const sphereRadius = 3.5
+
+    // Create wireframe sphere
+    const sphereGeometry = new THREE.SphereGeometry(sphereRadius, 16, 12) // Lower resolution for cleaner grid
+    const sphereMaterial = new THREE.MeshBasicMaterial({ 
+      color: 0x00ff00, 
+      wireframe: true, 
+      transparent: true, 
+      opacity: 0.6 
+    })
+    const sphere = new THREE.Mesh(sphereGeometry, sphereMaterial)
+
+    // Create vertex labels for sphere positions
+    const vertexGroup = new THREE.Group()
+    const positions = sphereGeometry.attributes.position
+    
+    // Store all sphere vertices for flexible positioning
+    const allVertices = []
+    for (let i = 0; i < positions.count; i++) {
+      const vertex = new THREE.Vector3()
+      vertex.fromBufferAttribute(positions, i)
+      allVertices.push(vertex)
+    }
+    
+    // Find vertex north of FRONT (one edge away) - look for vertices slightly above and forward
+    const frontPos = new THREE.Vector3(0, 0, sphereRadius)
+    let northOfFrontVertex = null
+    let minDistance = Infinity
+    
+    // Look for vertices that are in front hemisphere, slightly above center, and close to FRONT
+    allVertices.forEach((vertex, index) => {
+      // Check if vertex is forward-facing (z > 0.8 * radius) and slightly above (small positive Y)
+      if (vertex.z > sphereRadius * 0.8 && vertex.y > 0.2 && vertex.y < sphereRadius * 0.4) {
+        const distance = vertex.distanceTo(frontPos)
+        if (distance > 0.5 && distance < minDistance) { // Not too close to FRONT itself
+          minDistance = distance
+          northOfFrontVertex = vertex.clone()
+        }
+      }
+    })
+
+    // Sample key positions around the sphere for camera placement
+    const keyPositions = [
+      { pos: new THREE.Vector3(sphereRadius, 0, 0), label: 'RIGHT', color: 0xff0000 },
+      { pos: new THREE.Vector3(-sphereRadius, 0, 0), label: 'LEFT', color: 0xff0000 },
+      { pos: new THREE.Vector3(0, sphereRadius, 0), label: 'TOP', color: 0xff0000 },
+      { pos: new THREE.Vector3(0, -sphereRadius, 0), label: 'BOTTOM', color: 0xff0000 },
+      { pos: new THREE.Vector3(0, 0, sphereRadius), label: 'FRONT', color: 0xff0000 },
+      { pos: new THREE.Vector3(0, 0, -sphereRadius), label: 'BACK', color: 0xff0000 },
+      { pos: new THREE.Vector3(sphereRadius * 0.7, sphereRadius * 0.7, 0), label: 'TOP-RIGHT', color: 0xff0000 },
+      { pos: new THREE.Vector3(-sphereRadius * 0.7, sphereRadius * 0.7, 0), label: 'TOP-LEFT', color: 0xff0000 },
+      { pos: new THREE.Vector3(0, sphereRadius * 0.7, sphereRadius * 0.7), label: 'TOP-FRONT', color: 0xff0000 },
+      { pos: new THREE.Vector3(0, sphereRadius * 0.7, -sphereRadius * 0.7), label: 'TOP-BACK', color: 0xff0000 },
+      { pos: new THREE.Vector3(sphereRadius * 0.7, 0, sphereRadius * 0.7), label: 'FRONT-RIGHT', color: 0xff0000 },
+      { pos: new THREE.Vector3(-sphereRadius * 0.7, 0, sphereRadius * 0.7), label: 'FRONT-LEFT', color: 0xff0000 },
+    ]
+    
+    // Add the north-of-front vertex if found
+    if (northOfFrontVertex) {
+      keyPositions.push({
+        pos: northOfFrontVertex,
+        label: 'N-FRONT',
+        color: 0x00ffff // Cyan to distinguish it
+      })
+      console.log('Found vertex north of FRONT for [3,2,3]:', northOfFrontVertex)
+    }
+
+    keyPositions.forEach(({ pos, label, color }) => {
+      // Create vertex marker
+      const markerGeometry = new THREE.SphereGeometry(0.1, 8, 6)
+      const markerMaterial = new THREE.MeshBasicMaterial({ color: color || 0xff0000 })
+      const marker = new THREE.Mesh(markerGeometry, markerMaterial)
+      marker.position.copy(pos)
+      marker.userData = { cameraPosition: pos.clone(), label } // Store for camera positioning
+      vertexGroup.add(marker)
+
+      // Create label
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d')
+      canvas.width = 128
+      canvas.height = 32
+      
+      context.font = 'bold 14px Arial'
+      context.fillStyle = label === 'N-FRONT' ? 'cyan' : 'white'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.fillStyle = 'black'
+      context.textAlign = 'center'
+      context.fillText(label, 64, 20)
+      
+      const texture = new THREE.CanvasTexture(canvas)
+      const spriteMaterial = new THREE.SpriteMaterial({ map: texture })
+      const sprite = new THREE.Sprite(spriteMaterial)
+      sprite.position.copy(pos)
+      sprite.position.multiplyScalar(1.1) // Slightly outside sphere
+      sprite.scale.set(0.5, 0.125, 1)
+      vertexGroup.add(sprite)
+    })
+    
+    // Also show a smaller sample of all vertices for reference (every 8th vertex to reduce clutter)
+    allVertices.forEach((vertex, index) => {
+      if (index % 8 === 0) {
+        const smallMarkerGeometry = new THREE.SphereGeometry(0.03, 6, 4)
+        const smallMarkerMaterial = new THREE.MeshBasicMaterial({ 
+          color: 0x888888, 
+          transparent: true, 
+          opacity: 0.3 
+        })
+        const smallMarker = new THREE.Mesh(smallMarkerGeometry, smallMarkerMaterial)
+        smallMarker.position.copy(vertex)
+        smallMarker.userData = { 
+          cameraPosition: vertex.clone(), 
+          label: `V${index}`,
+          isGenericVertex: true
+        }
+        vertexGroup.add(smallMarker)
+      }
+    })
+
+    const sphereGroup = new THREE.Group()
+    sphereGroup.add(sphere)
+    sphereGroup.add(vertexGroup)
+    
+    scene.add(sphereGroup)
+    return sphereGroup
   }
 
   // Create camera sphere visualization
@@ -971,10 +1220,7 @@ const Scene3D = ({
   // Add keyboard shortcut for sphere toggle
   useEffect(() => {
     const handleKeyPress = (event) => {
-      if (event.key === 's' && event.ctrlKey) {
-        event.preventDefault()
-        toggleCameraSphere()
-      }
+      // This functionality is now handled in the main keyboard shortcut handler above
     }
 
     window.addEventListener('keydown', handleKeyPress)
@@ -992,20 +1238,44 @@ const Scene3D = ({
     setHasBeenTouched(false)
     setIsModelMoving(true)
     
-    // Reset both camera AND model rotation to initial state
-    gsap.to(camera.position, {
-      x: CAMERA_POSITION.x,
-      y: CAMERA_POSITION.y,
-      z: CAMERA_POSITION.z,
+    // Reset both camera AND model rotation to initial state using spherical interpolation
+    const startPos = camera.position.clone()
+    const endPos = CAMERA_POSITION.clone()
+    
+    // Ensure both positions are on the same sphere radius
+    const sphereRadius = startPos.length()
+    endPos.normalize().multiplyScalar(sphereRadius)
+    
+    gsap.to({ progress: 0 }, {
+      progress: 1,
       duration: 1.0,
       ease: "power2.out",
-      onComplete: () => {
-        controls.enabled = true
-        controls.update()  // Force controls to update after reset
-        // Add delay before stopping movement state
-        setTimeout(() => {
-          setIsModelMoving(false)
-        }, 200)
+      onUpdate: function() {
+        // Use spherical linear interpolation (SLERP) for smooth arc movement
+        const progress = this.targets()[0].progress
+        
+        // Convert to unit vectors for SLERP
+        const startDir = startPos.clone().normalize()
+        const endDir = endPos.clone().normalize()
+        
+        // Calculate the angle between vectors
+        const dot = startDir.dot(endDir)
+        const angle = Math.acos(Math.max(-1, Math.min(1, dot)))
+        
+        // Handle case where vectors are very close (avoid division by zero)
+        if (angle < 0.01) {
+          camera.position.lerpVectors(startPos, endPos, progress)
+        } else {
+          // Spherical interpolation
+          const sin = Math.sin(angle)
+          const startWeight = Math.sin((1 - progress) * angle) / sin
+          const endWeight = Math.sin(progress * angle) / sin
+          
+          const interpolatedDir = startDir.clone().multiplyScalar(startWeight)
+            .add(endDir.clone().multiplyScalar(endWeight))
+          
+          camera.position.copy(interpolatedDir.multiplyScalar(sphereRadius))
+        }
       }
     })
     
@@ -1018,6 +1288,7 @@ const Scene3D = ({
       ease: "power2.out"
     })
     
+    // Reset camera target and handle final completion
     gsap.to(controls.target, {
       x: CAMERA_TARGET.x,
       y: CAMERA_TARGET.y,
@@ -1025,7 +1296,11 @@ const Scene3D = ({
       duration: 1.0,
       ease: "power2.out",
       onComplete: () => {
-        controls.update()  // Force controls to update target
+        // Re-enable controls after ALL animations complete
+        controls.enabled = true
+        controls.update()
+        setIsModelMoving(false)
+        console.log('Reset complete - controls re-enabled')
       }
     })
   }
@@ -1164,46 +1439,259 @@ const Scene3D = ({
           />
         )
       })}
+      
+      {/* Debug Controls */}
+      {(showDebugSphere || showLights) && (
+        <div className="absolute top-4 right-4 bg-black bg-opacity-80 text-white p-4 rounded-lg text-sm max-w-xs">
+          <h3 className="font-bold mb-2">Debug Controls</h3>
+          
+          {showDebugSphere && (
+            <div className="mb-4">
+              <p className="text-green-400 mb-1">🟢 Camera Sphere Active</p>
+              <p className="text-xs text-gray-300">Labels show camera positions for [3,2,3] hotspot</p>
+            </div>
+          )}
+          
+          {showLights && (
+            <div className="space-y-2">
+              <p className="text-yellow-400 mb-2">💡 Light Controls</p>
+              
+              {Object.entries(lightIntensities).map(([name, value]) => (
+                <div key={name} className="flex items-center space-x-2">
+                  <label className="text-xs w-16 capitalize">{name}:</label>
+                  <input
+                    type="range"
+                    min="0"
+                    max="5"
+                    step="0.1"
+                    value={value}
+                    onChange={(e) => setLightIntensities(prev => ({
+                      ...prev,
+                      [name]: parseFloat(e.target.value)
+                    }))}
+                    className="flex-1"
+                  />
+                  <span className="text-xs w-8">{value}</span>
+                </div>
+              ))}
+              
+              <div className="mt-2 flex space-x-1">
+                <button
+                  onClick={() => setLightIntensities(LIGHTING_DEFAULTS)}
+                  className="px-2 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs flex-1"
+                >
+                  Reset Defaults
+                </button>
+                
+                <button
+                  onClick={() => {
+                    // Generate code snippet with current light values
+                    const codeSnippet = `// Updated light intensities - replace the LIGHTING_DEFAULTS object in Scene3D.jsx
+// Around line 1601 in Scene3D.jsx
+
+const LIGHTING_DEFAULTS = {
+  key: ${lightIntensities.key},
+  fill: ${lightIntensities.fill},
+  rightFill: ${lightIntensities.rightFill},
+  bottom: ${lightIntensities.bottom},
+  rim: ${lightIntensities.rim},
+  ambient: ${lightIntensities.ambient}
+}`
+                    
+                    // Copy to clipboard
+                    navigator.clipboard.writeText(codeSnippet).then(() => {
+                      console.log('Light settings code snippet copied to clipboard!')
+                      // Show brief visual feedback
+                      const button = event.target
+                      const originalText = button.textContent
+                      button.textContent = '✓ Copied!'
+                      button.style.backgroundColor = '#10b981'
+                      setTimeout(() => {
+                        button.textContent = originalText
+                        button.style.backgroundColor = ''
+                      }, 2000)
+                    }).catch(err => {
+                      console.error('Failed to copy code snippet:', err)
+                      // Fallback - show modal with code snippet for manual copying
+                      console.log('\n' + codeSnippet + '\n')
+                      setCodeSnippetModal(codeSnippet)
+                    })
+                  }}
+                  className="px-2 py-1 bg-blue-700 hover:bg-blue-600 rounded text-xs flex-1"
+                  title="Copy code snippet to clipboard"
+                >
+                  📋 Export Code
+                </button>
+              </div>
+            </div>
+          )}
+          
+          <div className="mt-4 text-xs text-gray-400">
+            <p>Press 'S' - Toggle Camera Sphere</p>
+            <p>Press 'L' - Toggle Lights</p>
+            <p>Press 'G' - Toggle Grid</p>
+            <p>Press 'D' - Debug Coordinate Mode</p>
+          </div>
+        </div>
+      )}
+      
+      {/* Code Snippet Modal */}
+      {codeSnippetModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" onClick={() => setCodeSnippetModal(null)}>
+          <div className="bg-white rounded-lg p-6 max-w-2xl w-full mx-4" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-4">
+              <h3 className="text-lg font-bold text-gray-900">Light Settings Code Snippet</h3>
+              <button 
+                onClick={() => setCodeSnippetModal(null)}
+                className="text-gray-500 hover:text-gray-700 text-xl"
+              >
+                ×
+              </button>
+            </div>
+            
+            <p className="text-sm text-gray-600 mb-3">
+              Copy this code and paste it into Scene3D.jsx around line 1601:
+            </p>
+            
+            <textarea
+              value={codeSnippetModal}
+              readOnly
+              className="w-full h-40 p-3 bg-gray-100 border rounded font-mono text-sm resize-none"
+              onClick={e => e.target.select()}
+            />
+            
+            <div className="flex justify-end space-x-2 mt-4">
+              <button
+                onClick={() => {
+                  navigator.clipboard.writeText(codeSnippetModal).then(() => {
+                    alert('Code copied to clipboard!')
+                    setCodeSnippetModal(null)
+                  }).catch(() => {
+                    alert('Please manually copy the code from the text area above')
+                  })
+                }}
+                className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+              >
+                Copy to Clipboard
+              </button>
+              <button
+                onClick={() => setCodeSnippetModal(null)}
+                className="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
 
-const addArtisticLighting = (scene) => {
+// Shared lighting constants - used by both UI and actual lighting
+const LIGHTING_DEFAULTS = {
+  key: 1.2,
+  fill: 2.3,
+  rightFill: 1.6,
+  bottom: 2.7,
+  rim: 1.3,
+  ambient: 0.3
+}
+
+const addArtisticLighting = (scene, intensities = {}) => {
   console.log('Adding even, diffuse lighting for better detail visibility on dark models')
   
+  // Use shared lighting constants
+  const lightIntensities = { ...LIGHTING_DEFAULTS, ...intensities }
+  
   // Multiple soft lights for even coverage - key light from front
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.8)
+  const keyLight = new THREE.DirectionalLight(0xffffff, lightIntensities.key)
   keyLight.position.set(2, 3, 3)
   keyLight.castShadow = false
+  keyLight.name = 'keyLight'
   scene.add(keyLight)
 
   // Strong fill light from left side for wraparound lighting
-  const fillLight = new THREE.DirectionalLight(0xffffff, 2.2)
+  const fillLight = new THREE.DirectionalLight(0xffffff, lightIntensities.fill)
   fillLight.position.set(-4, 2, 3)
   fillLight.castShadow = false
+  fillLight.name = 'fillLight'
   scene.add(fillLight)
 
   // Additional fill from right for even more coverage
-  const rightFillLight = new THREE.DirectionalLight(0xffffff, 1.5)
+  const rightFillLight = new THREE.DirectionalLight(0xffffff, lightIntensities.rightFill)
   rightFillLight.position.set(4, 1, 2)
   rightFillLight.castShadow = false
+  rightFillLight.name = 'rightFillLight'
   scene.add(rightFillLight)
 
   // Bottom light to lift shadows on lower part of model
-  const bottomLight = new THREE.DirectionalLight(0xffffff, 1.0)
+  const bottomLight = new THREE.DirectionalLight(0xffffff, lightIntensities.bottom)
   bottomLight.position.set(0, -2, 3)
   bottomLight.castShadow = false
+  bottomLight.name = 'bottomLight'
   scene.add(bottomLight)
 
   // Soft rim light from behind for edge definition
-  const rimLight = new THREE.DirectionalLight(0xffffff, 0.8)
+  const rimLight = new THREE.DirectionalLight(0xffffff, lightIntensities.rim)
   rimLight.position.set(-1, 3, -4)
   rimLight.castShadow = false
+  rimLight.name = 'rimLight'
   scene.add(rimLight)
 
   // High ambient light for overall brightness - crucial for dark materials
-  const ambientLight = new THREE.AmbientLight(0xffffff, 1.8)
+  const ambientLight = new THREE.AmbientLight(0xffffff, lightIntensities.ambient)
+  ambientLight.name = 'ambientLight'
   scene.add(ambientLight)
+  
+  return {
+    keyLight, fillLight, rightFillLight, bottomLight, rimLight, ambientLight
+  }
+}
+
+// Create yellow spheres at light positions for debugging
+const createLightVisualization = (scene) => {
+  const lightGroup = new THREE.Group()
+  
+  const lightPositions = [
+    { pos: [2, 3, 3], label: 'KEY', color: 0xffff00 },
+    { pos: [-4, 2, 3], label: 'FILL', color: 0xffa500 },
+    { pos: [4, 1, 2], label: 'RIGHT', color: 0x00ff00 },
+    { pos: [0, -2, 3], label: 'BOTTOM', color: 0x0080ff },
+    { pos: [-1, 3, -4], label: 'RIM', color: 0xff0080 }
+  ]
+  
+  lightPositions.forEach(({ pos, label, color }) => {
+    // Create yellow sphere at light position
+    const sphereGeometry = new THREE.SphereGeometry(0.2, 16, 12)
+    const sphereMaterial = new THREE.MeshBasicMaterial({ color })
+    const sphere = new THREE.Mesh(sphereGeometry, sphereMaterial)
+    sphere.position.set(pos[0], pos[1], pos[2])
+    lightGroup.add(sphere)
+    
+    // Create label
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d')
+    canvas.width = 80
+    canvas.height = 24
+    
+    context.font = 'bold 12px Arial'
+    context.fillStyle = 'yellow'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.fillStyle = 'black'
+    context.textAlign = 'center'
+    context.fillText(label, 40, 16)
+    
+    const texture = new THREE.CanvasTexture(canvas)
+    const spriteMaterial = new THREE.SpriteMaterial({ map: texture })
+    const sprite = new THREE.Sprite(spriteMaterial)
+    sprite.position.set(pos[0], pos[1] + 0.5, pos[2])
+    sprite.scale.set(0.4, 0.1, 1)
+    lightGroup.add(sprite)
+  })
+  
+  scene.add(lightGroup)
+  return lightGroup
 }
 
 
