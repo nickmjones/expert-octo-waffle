@@ -8,10 +8,10 @@ const MobileTooltip = ({ point, onClose }) => {
       <div className="bg-white/95 backdrop-blur-sm rounded-2xl p-4 shadow-xl border border-gray-200/50">
         <div className="flex justify-between items-start">
           <div className="flex-1 pr-3">
-            <h3 className="text-gray-900 text-base font-bold mb-2">
+            <h6 className="text-gray-900 mb-2">
               {point.header || point.title}
-            </h3>
-            <p className="text-gray-600 text-sm leading-relaxed">
+            </h6>
+            <p className="text-gray-600">
               {point.subtext || point.content}
             </p>
           </div>

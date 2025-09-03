@@ -75,9 +75,9 @@ const FeatureTooltip = ({ point, position, onClose }) => {
       className="absolute z-30 pointer-events-none transform scale-100 opacity-100 transition-all duration-200"
       style={style}
     >
-      <div className="bg-white rounded-lg shadow-lg p-3 max-w-xs">
-        <h3 className="text-gray-900 text-sm font-bold mb-1">{point?.header || point?.title}</h3>
-        <p className="text-gray-600 text-xs">{point?.subtext || point?.content}</p>
+      <div className="bg-white rounded-lg shadow-lg px-6 py-4 max-w-sm pointer-events-auto">
+        <h6 className="text-gray-900 mb-2">{point?.header || point?.title}</h6>
+        <p className="text-gray-600">{point?.subtext || point?.content}</p>
       </div>
     </div>
   )

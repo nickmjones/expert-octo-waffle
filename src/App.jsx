@@ -112,7 +112,7 @@ function App() {
   }
 
   return (
-    <div className="h-screen relative font-sans overflow-hidden bg-sky-100 text-white">
+    <div className="h-screen relative font-sans overflow-hidden bg-slate-300">
       {/* 3D Scene */}
       <Scene3D
         modelPath={currentModel}

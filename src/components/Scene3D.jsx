@@ -22,23 +22,18 @@ const getOptimalPixelRatio = () => {
   const isHighDPI = baseRatio > 1
   const isVeryHighDPI = baseRatio > 2
   
-  console.log(`Screen: ${screenWidth}x${screenHeight}, Device pixel ratio: ${baseRatio}, isMobile: ${isMobile}, isTablet: ${isTablet}, isHighDPI: ${isHighDPI}`)
-  
   // For mobile devices
   if (isMobile) {
     if (isVeryHighDPI) {
       // Very high DPI mobile (iPhone Pro, Samsung Galaxy S series, etc.)
       const ratio = Math.min(baseRatio, 3) // Cap at 3x for performance
-      console.log(`Mobile very high-DPI: using pixel ratio ${ratio}`)
       return ratio
     } else if (isHighDPI) {
       // Standard high DPI mobile (most modern phones)
       const ratio = Math.min(baseRatio * 1.1, 2.5) // Slight boost for sharpness
-      console.log(`Mobile high-DPI: using pixel ratio ${ratio}`)
       return ratio
     } else {
       // Low DPI mobile (older phones or Android devices)
-      console.log('Mobile low-DPI: using ratio 2')
       return 2
     }
   }
@@ -46,7 +41,6 @@ const getOptimalPixelRatio = () => {
   // For tablet devices
   if (isTablet) {
     const ratio = Math.min(baseRatio * 1.2, 2.8) // Tablets can handle slightly higher ratios
-    console.log(`Tablet: using pixel ratio ${ratio}`)
     return ratio
   }
   
@@ -54,7 +48,6 @@ const getOptimalPixelRatio = () => {
   const maxRatio = 2.5 // Desktop performance cap
   const multiplier = baseRatio <= 1 ? 2 : 1.25
   const ratio = Math.min(baseRatio * multiplier, maxRatio)
-  console.log(`Desktop: using pixel ratio ${ratio}`)
   return ratio
 }
 
@@ -107,7 +100,6 @@ const createProxyBoxSystem = (model) => {
 const createGridVisualization = (model) => {
   const proxySystem = model.userData.proxyBoxSystem
   if (!proxySystem) {
-    console.error('No proxy box system found on model')
     return new THREE.Group()
   }
   
@@ -255,10 +247,8 @@ const preloadModel = async (modelUrl) => {
     // Clone the scene to avoid issues with multiple instances
     const clonedScene = gltf.scene.clone()
     modelCache.set(modelUrl, clonedScene)
-    console.log(`Preloaded model: ${modelUrl.split('/').pop()}`)
     return clonedScene
   } catch (error) {
-    console.error(`Failed to preload model: ${modelUrl}`, error)
     return null
   }
 }
@@ -303,10 +293,6 @@ const Scene3D = ({
 
   // Debug data flow
   useEffect(() => {
-    console.log('=== SCENE3D DATA DEBUG ===')
-    console.log('Tour points:', tourPoints)
-    console.log('Feature points:', featurePoints)
-    console.log('Current tour index:', currentTourIndex)
   }, [tourPoints, featurePoints, currentTourIndex])
   const [isRotating, setIsRotating] = useState(false)
   const [isFirstLoad, setIsFirstLoad] = useState(true)
@@ -326,30 +312,21 @@ const Scene3D = ({
   // Add keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (event) => {
-      console.log('Key pressed:', event.key, 'Target:', event.target.tagName)
       
       // Ignore keypresses when user is typing in input fields
       if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') {
-        console.log('Ignoring key press in input field')
         return
       }
       
-      if (debugMode && event.key === 'd') {
-        console.log('🎯 Debug mode activated via D key - click on model to find coordinates')
-      }
-      
       if (event.key === 'g' || event.key === 'G') {
-        console.log('Toggling grid visualization')
         setShowGrid(prev => !prev)
       }
       
       if (event.key === 's' || event.key === 'S') {
-        console.log('Toggling debug sphere')
         setShowDebugSphere(prev => !prev)
       }
       
       if (event.key === 'l' || event.key === 'L') {
-        console.log('Toggling light visualization')
         setShowLights(prev => !prev)
       }
     }
@@ -415,7 +392,6 @@ const Scene3D = ({
       
       // Recalculate and update optimal pixel ratio for new screen size
       const newPixelRatio = getOptimalPixelRatio()
-      console.log(`Resize event: updating pixel ratio to ${newPixelRatio} for screen ${window.innerWidth}x${window.innerHeight}`)
       renderer.setPixelRatio(newPixelRatio)
       
       // Force a render after resize to apply new pixel ratio immediately
@@ -596,7 +572,6 @@ const Scene3D = ({
       
       // Check if model is already cached
       if (modelCache.has(modelUrl)) {
-        console.log(`Using cached model: ${modelUrl.split('/').pop()}`)
         model = modelCache.get(modelUrl).clone() // Clone to avoid shared references
         
         // Report instant loading for cached models
@@ -696,8 +671,7 @@ const Scene3D = ({
             duration: 0.8,
             ease: "power2.out",
             onComplete: () => {
-              // Animation complete - proxy already created and is transforming with model
-              console.log('Model entrance animation complete')
+              //
             }
           })
 
@@ -735,7 +709,6 @@ const Scene3D = ({
       }
 
     } catch (error) {
-      console.error('Failed to load model:', error)
       setIsModelSwitching(false) // Show hotspots on error
     }
   }
@@ -771,7 +744,6 @@ const Scene3D = ({
     const proxySystem = model.userData.proxyBoxSystem
     
     if (!proxySystem) {
-      console.warn('No proxy system found for camera positioning')
       return {
         cameraPos: new THREE.Vector3(2.2, 1.2, 2.8),
         cameraTarget: new THREE.Vector3(0, 0, 0),
@@ -780,15 +752,12 @@ const Scene3D = ({
     }
 
     const [gridX, gridY, gridZ] = featurePoint.grid
-    console.log(`=== CAMERA SPHERE POSITIONING ===`)
-    console.log(`Grid [${gridX}, ${gridY}, ${gridZ}]`)
     
     // Get the actual 3D position of the hotspot on the model
     const hotspotLocalPos = proxySystem.getGridPosition(gridX, gridY, gridZ)
     const hotspotWorldPos = hotspotLocalPos.clone()
     model.localToWorld(hotspotWorldPos)
-    
-    console.log(`Hotspot world position: [${hotspotWorldPos.x.toFixed(2)}, ${hotspotWorldPos.y.toFixed(2)}, ${hotspotWorldPos.z.toFixed(2)}]`)
+
     
     // Calculate direction from model center to hotspot
     const modelCenter = new THREE.Vector3(0, 0, 0)
@@ -810,9 +779,6 @@ const Scene3D = ({
     
     // Position camera on sphere surface in direction of hotspot
     const cameraPos = directionToHotspot.multiplyScalar(sphereRadius)
-    
-    console.log(`Camera direction: [${directionToHotspot.x.toFixed(2)}, ${directionToHotspot.y.toFixed(2)}, ${directionToHotspot.z.toFixed(2)}]`)
-    console.log(`Camera position: [${cameraPos.x.toFixed(2)}, ${cameraPos.y.toFixed(2)}, ${cameraPos.z.toFixed(2)}]`)
     
     return {
       cameraPos: cameraPos,
@@ -974,13 +940,6 @@ const Scene3D = ({
           // Auto-trigger tooltip after camera settles - faster now
           const tooltipDelay = shouldMakeSmallAdjustment ? 200 : 400
           setTimeout(() => {
-            console.log('=== HOTSPOT TOOLTIP DEBUG ===')
-            console.log('Original feature point passed to focusOnFeaturePoint:', featurePoint)
-            console.log('Grid:', featurePoint.grid)
-            console.log('Header:', featurePoint.header)
-            console.log('Title:', featurePoint.title) 
-            console.log('Subtext:', featurePoint.subtext)
-            console.log('Content:', featurePoint.content)
             
             if (onAnchorClick) {
               const screenPosition = calculateHotspotScreenPosition(featurePoint)
@@ -1234,39 +1193,46 @@ const Scene3D = ({
     const controls = controlsRef.current
     const model = modelRef.current
     
-    controls.enabled = false
+    console.log('Reset initiated - returning to initial position')
+    
+    // Reset the "touched" state immediately to hide the reset button
     setHasBeenTouched(false)
-    setIsModelMoving(true)
     
-    // Reset both camera AND model rotation to initial state using spherical interpolation
+    // DON'T disable controls - keep UI responsive during animation
+    // DON'T set isModelMoving - this was blocking interactions
+    
+    // Create a timeline for smooth coordinated reset
+    const timeline = gsap.timeline({
+      onComplete: () => {
+        console.log('Reset complete - model returned to initial position')
+        // Force controls update to ensure proper state
+        controls.update()
+      }
+    })
+    
+    // Setup camera position animation with spherical interpolation
     const startPos = camera.position.clone()
-    const endPos = CAMERA_POSITION.clone()
-    
-    // Ensure both positions are on the same sphere radius
+    const endPos = initialCameraPosition.current.clone()
     const sphereRadius = startPos.length()
     endPos.normalize().multiplyScalar(sphereRadius)
     
-    gsap.to({ progress: 0 }, {
+    // Add camera position animation to timeline
+    timeline.to({ progress: 0 }, {
       progress: 1,
-      duration: 1.0,
+      duration: 0.8, // Shorter duration for quicker response
       ease: "power2.out",
       onUpdate: function() {
-        // Use spherical linear interpolation (SLERP) for smooth arc movement
         const progress = this.targets()[0].progress
         
-        // Convert to unit vectors for SLERP
         const startDir = startPos.clone().normalize()
         const endDir = endPos.clone().normalize()
         
-        // Calculate the angle between vectors
         const dot = startDir.dot(endDir)
         const angle = Math.acos(Math.max(-1, Math.min(1, dot)))
         
-        // Handle case where vectors are very close (avoid division by zero)
         if (angle < 0.01) {
           camera.position.lerpVectors(startPos, endPos, progress)
         } else {
-          // Spherical interpolation
           const sin = Math.sin(angle)
           const startWeight = Math.sin((1 - progress) * angle) / sin
           const endWeight = Math.sin(progress * angle) / sin
@@ -1277,32 +1243,25 @@ const Scene3D = ({
           camera.position.copy(interpolatedDir.multiplyScalar(sphereRadius))
         }
       }
-    })
+    }, 0)
     
-    // Reset model rotation to initial orientation
-    gsap.to(model.rotation, {
+    // Reset model rotation to initial orientation (0,0,0)
+    timeline.to(model.rotation, {
       x: 0,
       y: 0,
       z: 0,
-      duration: 1.0,
+      duration: 0.8,
       ease: "power2.out"
-    })
+    }, 0)
     
-    // Reset camera target and handle final completion
-    gsap.to(controls.target, {
-      x: CAMERA_TARGET.x,
-      y: CAMERA_TARGET.y,
-      z: CAMERA_TARGET.z,
-      duration: 1.0,
-      ease: "power2.out",
-      onComplete: () => {
-        // Re-enable controls after ALL animations complete
-        controls.enabled = true
-        controls.update()
-        setIsModelMoving(false)
-        console.log('Reset complete - controls re-enabled')
-      }
-    })
+    // Reset camera target to initial target
+    timeline.to(controls.target, {
+      x: initialCameraTarget.current.x,
+      y: initialCameraTarget.current.y,
+      z: initialCameraTarget.current.z,
+      duration: 0.8,
+      ease: "power2.out"
+    }, 0)
   }
 
   // Force hotspot recalculation (useful after model changes)
@@ -1443,7 +1402,7 @@ const Scene3D = ({
       {/* Debug Controls */}
       {(showDebugSphere || showLights) && (
         <div className="absolute top-4 right-4 bg-black bg-opacity-80 text-white p-4 rounded-lg text-sm max-w-xs">
-          <h3 className="font-bold mb-2">Debug Controls</h3>
+          <h6>Debug Controls</h6>
           
           {showDebugSphere && (
             <div className="mb-4">
@@ -1599,8 +1558,6 @@ const LIGHTING_DEFAULTS = {
 }
 
 const addArtisticLighting = (scene, intensities = {}) => {
-  console.log('Adding even, diffuse lighting for better detail visibility on dark models')
-  
   // Use shared lighting constants
   const lightIntensities = { ...LIGHTING_DEFAULTS, ...intensities }
   

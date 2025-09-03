@@ -1,0 +1,15 @@
+/* Two-tone color swatches */
+.swatch-blue {
+  background: conic-gradient(from 315deg, #1e3a8a 0deg 180deg, #fb7185 180deg 360deg);
+}
+
+.swatch-pink {
+  background: conic-gradient(from 315deg, #be185d 0deg 180deg, #ec4899 180deg 360deg);
+}
+
+/* Custom swatch spacing */
+.swatch-container {
+  display: flex;
+  flex-direction: row;
+  gap: 1rem; /* 16px spacing */
+}

@@ -1,0 +1,149 @@
+@import "tailwindcss";
+@import "./fonts.css";
+@import "./components.css";
+
+@theme {
+  --color-brand-10: #f6eefe;
+  --color-brand-20: #e9d5fd;
+  --color-brand-30: #dabbfa;
+  --color-brand-40: #c599f7;
+  --color-brand-60: #762eeb;
+  --color-brand-70: #5a27ab;
+  --color-brand-80: #3e1e6f;
+  --color-gray-90: #1f1e1d;
+  --color-gray-80: #31302e;
+  --color-gray-70: #51504b;
+  --color-gray-60: #6d6c65;
+  --color-gray-50: #84837d;
+  --color-gray-40: #a5a49e;
+  --color-gray-30: #c5c4bf;
+  --color-gray-20: #e6e4e0;
+  --color-gray-10: #f9f7f3;
+  --color-tan-30: #dfd4b9;
+  --color-tan-20: #ece5d5;
+  --color-tan-10: #f4f0e7;
+  --color-green-100: #89ec7e;
+  --color-green-50: #c4f5be;
+  --color-green-20: #e7fbe5;
+  --color-blue-100: #5dceff;
+  --color-blue-50: #aee7ff;
+  --color-blue-20: #dff5ff;
+  --color-yellow-100: #ffce5b;
+  --color-yellow-50: #ffe7ad;
+  --color-yellow-20: #fff5de;
+  --color-red-100: #f7776b;
+  --color-red-50: #fbbbb5;
+  --color-red-20: #fde4e1;
+  --color-magenta-100: #f16ee5;
+  --color-magenta-50: #f8b6f2;
+  --color-magenta-20: #fce2fa;
+  --color-park-green: #C8E802;
+  --color-black: var(--color-gray-80);
+  --font-sans: "CentraNo2 Book", sans-serif;
+  --font-bold: "CentraNo2 Bold", sans-serif;
+  --font-black: "CentraNo2 Black", sans-serif;
+  --font-mono: "Monaco", monospace;
+  --font-native: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+}
+
+@layer base {
+  body {
+    @apply text-gray-80 font-sans antialiased;
+  }
+  .as-jumbotron,
+  h1.jumbotron {
+    @apply font-black text-6xl leading-12 md:text-9xl md:leading-28 mb-4 text-balance;
+  }
+  .as-h1,
+  h1 {
+    @apply font-black text-5xl leading-12 md:text-8xl md:leading-20 tracking-normal md:mb-2 text-balance;
+  }
+  .as-h2,
+  h2 {
+    @apply font-black text-4xl leading-10 md:text-7xl md:leading-18 tracking-normal md:mb-10 text-balance;
+  }
+  .as-h3,
+  h3 {
+    @apply font-bold text-3xl leading-10 md:text-6xl md:leading-12 tracking-tight md:mb-8 text-balance;
+  }
+  .as-h4,
+  h4 {
+    @apply font-bold text-2xl leading-8 mb-4 tracking-tight md:text-5xl md:leading-12 text-balance;
+  }
+  .as-h5,
+  h5 {
+    @apply font-bold text-xl leading-6 md:mb-2 md:text-4xl md:leading-10 tracking-tight text-balance;
+  }
+  .as-h5.normal,
+  h5.normal {
+    @apply font-sans text-xl leading-6 md:mb-2 md:text-4xl md:leading-10 tracking-tight text-balance;
+  }
+  .as-h6,
+  h6 {
+    @apply font-bold text-lg leading-6 md:text-2xl md:leading-8 tracking-tight text-balance;
+  }
+  .as-p,
+  p {
+    @apply text-lg leading-6 mb-2 tracking-tight text-pretty;
+  }
+  .as-caption,
+  p.caption {
+    @apply text-sm leading-5 mb-1 tracking-tight text-pretty;
+  }
+
+  .promobar a {
+    @apply font-bold underline ml-1;
+  }
+  .promobar {
+    @apply bg-brand-60;
+  }
+}
+
+@layer utilities {
+  button {
+    @apply cursor-pointer;
+  }
+  button.brand {
+    @apply rounded-lg bg-brand-60 text-white font-bold text-xl px-6 py-2 hover:bg-brand-70 transition-all duration-200 hover:ring-brand-70;
+  }
+  button.primary {
+    @apply rounded-lg bg-brand-60 text-white font-bold text-base px-6 py-2 hover:bg-brand-70 transition-all duration-200 border-2 border-brand-60 hover:border-brand-70;
+  }
+  button.secondary {
+    @apply rounded-lg bg-transparent text-brand-60 font-bold text-base px-6 py-2 hover:bg-slate-100 transition-all duration-200 hover:text-brand-70 border-2 border-brand-60 hover:border-brand-70;
+  }
+
+  button.small.primary {
+    @apply rounded-lg bg-gray-70 text-white font-bold text-sm px-4 py-2 hover:bg-gray-80 transition-all duration-200 border-2 border-gray-70 hover:border-gray-70;
+  }
+  button.small.secondary {
+    @apply rounded-lg bg-transparent text-gray-70 font-bold text-sm px-4 py-2 hover:bg-white transition-all duration-200 hover:text-gray-70 border-2 border-gray-70 hover:border-gray-80;
+  }
+
+  button.simple {
+    @apply rounded-xl bg-gray-70 text-gray-10 font-bold text-sm px-6 py-2;
+  }
+
+  .hide-scrollbars {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+}
+
+/* Two-tone color swatches */
+.swatch-blue {
+  background: conic-gradient(from 315deg, #1e3a8a 0deg 180deg, #fb7185 180deg 360deg);
+}
+
+.swatch-pink {
+  background: conic-gradient(from 315deg, #be185d 0deg 180deg, #ec4899 180deg 360deg);
+}
+
+/* Custom swatch spacing */
+.swatch-container {
+  display: flex;
+  flex-direction: row;
+  gap: 1rem; /* 16px spacing */
+}
