@@ -1,92 +1,99 @@
 # 3D Product Visualizer
 
-A web-based 3D product visualizer built with Three.js and Tailwind CSS that allows users to view GLB models with interactive features.
+A modern React-based 3D product visualizer built with Three.js, React Three Fiber, and Tailwind CSS. Features interactive 3D models with hotspot navigation, guided tours, and responsive design.
 
 ## Features
 
-- **3D Model Loading**: Supports GLB files with textures and materials
-- **Product Style Cycling**: Switch between three different product styles
-- **Interactive Controls**: Click and drag to rotate, scroll to zoom
-- **Feature Anchors**: Clickable hotspots on the product that show detailed information
-- **Guided Tour**: Navigate through product features with automatic camera animation
-- **Responsive Design**: Works on desktop and mobile devices
+- **3D Model Rendering**: GLB model support with PBR materials and textures
+- **Color Variants**: Switch between different product color variants
+- **Interactive Camera**: Orbit controls with smooth camera animations
+- **3D Hotspots**: Clickable 3D anchors positioned on model surfaces
+- **Guided Tour**: Automated camera navigation through feature points
+- **Responsive UI**: Mobile-optimized with touch controls and adaptive layouts
+- **Advanced Controls**: Debug visualization, lighting controls, and camera positioning system
 
-## Setup
+## Quick Start
 
-1. Place your GLB model files in the `models/` directory:
-   - `models/style1.glb`
-   - `models/style2.glb` 
-   - `models/style3.glb`
-
-2. Start the local server:
+1. **Install dependencies:**
    ```bash
-   npm start
-   # or
-   python3 -m http.server 8000
+   npm install
    ```
 
-3. Open your browser to `http://localhost:8000`
+2. **Start development server:**
+   ```bash
+   npm run dev
+   ```
 
-> **Note**: A local server is required because browsers block loading local files (like GLB models) due to CORS restrictions. You cannot simply open `index.html` directly in the browser.
+3. **Open your browser to** `http://localhost:5173`
+
+## Project Structure
+
+```
+src/
+├── components/
+│   ├── Scene3D.jsx          # Main Three.js scene with React Three Fiber
+│   ├── ColorSwatches.jsx    # Product color selection UI
+│   ├── Hotspot3D.jsx        # 3D hotspot markers and interactions
+│   ├── TourNavigation.jsx   # Guided tour controls
+│   ├── FeatureTooltip.jsx   # Desktop tooltip component
+│   ├── MobileNavigation.jsx # Mobile-specific UI controls
+│   └── ...
+├── App.jsx                  # Main application component
+└── main.jsx                 # Application entry point
+
+public/models/comped/        # Optimized GLB model files
+├── black_webp_768.glb      # ~6.8MB optimized models
+├── blue_webp_768.glb
+└── pink_webp_768.glb
+```
 
 ## Configuration
 
-Edit the `products` array in `script.js` to customize:
+Model and hotspot configuration is handled in `src/components/Scene3D.jsx`:
 
-- **Model paths**: Update the `url` property for each style
-- **Anchor points**: Modify the `anchors` array with:
-  - `name`: Feature name displayed in modal
-  - `position`: 3D coordinates `{x, y, z}` relative to model
-  - `description`: Detailed feature description
+- **Model variants**: Update the `models` object with paths to your GLB files
+- **Hotspot positions**: Configure anchor points in the `anchors` array
+- **Camera settings**: Adjust camera sphere positioning and movement parameters
 
-Example anchor configuration:
-```javascript
-anchors: [
-    { 
-        name: 'Feature Name', 
-        position: { x: 1, y: 0.5, z: 0 }, 
-        description: 'Feature description text.' 
-    }
-]
-```
+## Available Scripts
 
-## Usage
+- `npm run dev` - Start development server
+- `npm run build` - Build for production
+- `npm run preview` - Preview production build
+- `npm run lint` - Run ESLint
 
-1. **Style Selection**: Click style buttons in the right panel to switch products
-2. **3D Navigation**: 
-   - Click and drag to rotate the model
-   - Scroll wheel to zoom in/out
-3. **Feature Exploration**:
-   - Click red pulsing anchors to view feature details
-   - Use Previous/Next buttons for guided tour
-4. **Tour Mode**: Automatically rotates camera to each feature point
+## Browser Support
 
-## Browser Compatibility
+- Modern browsers with WebGL 2.0 support
+- Chrome 56+, Firefox 51+, Safari 10+, Edge 79+
 
-- Modern browsers with WebGL support
-- Chrome, Firefox, Safari, Edge (latest versions)
+## Tech Stack
 
-## Dependencies
+- **React 18** - UI framework
+- **Vite** - Build tool and development server
+- **Three.js** - 3D graphics library
+- **React Three Fiber** - React renderer for Three.js
+- **@react-three/drei** - Useful helpers and abstractions
+- **Tailwind CSS 4** - Utility-first CSS framework
+- **GSAP** - Animation library for smooth transitions
+- **Lucide React** - Icon library
 
-- Three.js (r128)
-- Tailwind CSS
-- GLTFLoader
-- OrbitControls
+## Key Features Detail
 
-All dependencies are loaded via CDN in the HTML file.
+### 3D Hotspot System
+- True 3D hotspots positioned on model surfaces using proxy coordinates
+- Billboard behavior - hotspots always face the camera
+- Intelligent occlusion detection hides back-facing hotspots
+- Smooth fade animations during camera movements
 
+### Camera System
+- Spherical camera positioning around model center
+- Equatorial movement prevents model intersection
+- Smooth SLERP interpolation for natural camera transitions
+- Debug visualization with labeled camera positions
 
----
-
-- Present the model in the rough center of the canvas
-- Surround the model with a proxy shape/rig with coordinates on which hotspots can be conveniently placed
-- Allow a user to orbit the model and click anchors manually, which opens the tooltip
-- Alternately allow a user to use the automated tour feature, which cycles through the anchors in turn and opens the tooltip
-- The proxy must move with the model to allow the hotspots to keep their position relative to the model
-- The anchors must only show on faces that are visible to the camera
-- When moving the model—either via the tour or manually—hide the hotspots until the model is at rest, and quickly fade the appropriate (i.e. visible) hotspots back in
-- When a user clicks or otherwise selects a hotspot—manually or via the tour—the model should be repositioned in such a way that the feature depicted by the hotspot is visible
-
----
-
-https://interactivedemo.withgoogle.com/pixel-10-3d/?gl=us&hl=en-US&source_page=https%3A%2F%2Fstore.google.com%2Fproduct%2Fpixel_10%3Fhl%3Den-US
+### Responsive Design
+- Breakpoint detection at 768px for mobile/desktop layouts
+- Touch-optimized controls for mobile devices
+- Consolidated mobile navigation with reset, tour, and color controls
+- High-DPI rendering optimization for mobile screens
