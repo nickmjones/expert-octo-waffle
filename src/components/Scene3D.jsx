@@ -265,6 +265,10 @@ const preloadAllModels = async (modelUrls, currentModelUrl) => {
 }
 
 
+/**
+ * Main 3D scene component - handles model loading, camera controls, and hotspot interactions
+ * Features: model caching, debug tools, smooth camera animations, mobile optimization
+ */
 const Scene3D = ({ 
   modelPath, 
   tourPoints, 
@@ -291,9 +295,6 @@ const Scene3D = ({
   const [showLights, setShowLights] = useState(false)
   const [lightIntensities, setLightIntensities] = useState(LIGHTING_DEFAULTS)
 
-  // Debug data flow
-  useEffect(() => {
-  }, [tourPoints, featurePoints, currentTourIndex])
   const [isRotating, setIsRotating] = useState(false)
   const [isFirstLoad, setIsFirstLoad] = useState(true)
   const [hasBeenTouched, setHasBeenTouched] = useState(false)
@@ -558,6 +559,9 @@ const Scene3D = ({
     }
   }, [hasBeenTouched]) // Remove function deps to prevent infinite loop
 
+  /**
+   * Load and setup 3D model with caching and progress tracking
+   */
   const loadModel = async (modelUrl) => {
     // Hide hotspots during model switching
     setIsModelSwitching(true)
@@ -825,6 +829,9 @@ const Scene3D = ({
     }
   }
 
+  /**
+   * Smoothly animate camera to focus on a hotspot with optimal positioning
+   */
   const focusOnFeaturePoint = (featurePoint) => {
     if (!controlsRef.current || !cameraRef.current || !modelRef.current) {
       console.error('Missing references for hotspot focus')
@@ -1165,26 +1172,7 @@ const Scene3D = ({
     console.log('Camera sphere visualization created')
   }
 
-  // Toggle camera sphere visibility
-  const toggleCameraSphere = () => {
-    if (cameraSphere) {
-      sceneRef.current.remove(cameraSphere)
-      setCameraSphere(null)
-      console.log('Camera sphere hidden')
-    } else {
-      createCameraSphere()
-    }
-  }
 
-  // Add keyboard shortcut for sphere toggle
-  useEffect(() => {
-    const handleKeyPress = (event) => {
-      // This functionality is now handled in the main keyboard shortcut handler above
-    }
-
-    window.addEventListener('keydown', handleKeyPress)
-    return () => window.removeEventListener('keydown', handleKeyPress)
-  }, [cameraSphere, featurePoints])
 
   const resetCameraView = () => {
     if (!cameraRef.current || !controlsRef.current || !modelRef.current) return
@@ -1557,6 +1545,9 @@ const LIGHTING_DEFAULTS = {
   ambient: 0.3
 }
 
+/**
+ * Professional lighting setup for optimal 3D model appearance
+ */
 const addArtisticLighting = (scene, intensities = {}) => {
   // Use shared lighting constants
   const lightIntensities = { ...LIGHTING_DEFAULTS, ...intensities }
